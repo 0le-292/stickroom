@@ -17,7 +17,7 @@ Stand: 28.12.2026. Was Stufe 1 enthält, steht in der [Spec](specs/stufe-1.md).
 - [x] Eigener Name, eigene Kennung, eigener Datenordner. Updates und Release-Automatik des Originals sind weg
 - [x] Entfernt: Export, Import, Obsidian-Abgleich, Mac, Chinesisch, Tastenkürzel, Einklappen am Rand, Knopf zum Ausblenden
 - [x] Prüfung gegen unerwartete Internetzugriffe
-- [ ] Technischer Versuch für Docked auf Windows
+- [x] Technischer Versuch für Docked auf Windows: [geht](versuche/docked.md)
 - [ ] Speicherung: jeder Sticky einzeln, Inhalt getrennt vom Platz auf dem Bildschirm
 - [ ] Leere Stickies verschwinden beim Schließen
 - [ ] Updates wie in Builderr, dafür braucht es den Schlüssel des Nutzers
