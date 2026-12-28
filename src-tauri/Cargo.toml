@@ -1,0 +1,48 @@
+[package]
+name = "pin-notes"
+version = "1.4.0"
+description = "Floating sticky notes app - fast, local, no account required"
+authors = ["Aleena Tahir"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "pin_notes_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api", "protocol-asset"] }
+tauri-plugin-opener = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-positioner = { version = "2", features = ["tray-icon"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+directories = "5"
+chrono = "0.4"
+base64 = "0.22"
+lopdf = { version = "=0.45.0", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSAttributedString", "NSData", "NSDictionary", "NSError", "NSRange", "NSString"] }
+objc2-app-kit = { version = "0.3", features = ["NSAttributedString", "NSGraphics", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWindow"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKWebViewConfiguration", "WKPDFConfiguration", "objc2-app-kit", "block2"] }
+objc2-core-foundation = { version = "0.3", features = ["CFData", "CFURL", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", features = ["CGContext", "CGDataProvider", "CGPDFContext", "CGPDFDocument", "CGPDFPage"] }
+block2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = { version = "=3.6.1", default-features = false }
