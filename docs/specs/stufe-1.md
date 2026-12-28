@@ -1,6 +1,6 @@
 # Stufe 1: Stickroom rein lokal auf Windows
 
-Stand: 28.12.2026. **Freigegeben am 28.12.2026.** Begriffe: [GLOSSARY.md](../../GLOSSARY.md).
+Stand: 28.12.2026. **Freigegeben am 28.12.2026**, ergänzt nach der Freigabe des Musters am selben Tag. Begriffe: [GLOSSARY.md](../../GLOSSARY.md).
 
 „Entschieden“ hat der Nutzer festgelegt oder bestätigt. „Vorschlag“ stammt von Claude und ist mit freigegeben.
 
@@ -19,16 +19,20 @@ bestimmt die Funktionen selbst und kann es später mit Taskroom verbinden.
 - Text, Fett, Aufzählungen, Kästchen zum Abhaken, Farben, Schriftauswahl.
 - Screenshots kommen per Einfügen hinein. Einen eigenen Aufnahme-Knopf gibt es nicht.
 - Ein Knopf zum Schließen (X). Der Sticky bleibt in der Sidebar. Kein zusätzliches Ausblenden je Sticky.
+- Die Knöpfe am Sticky erscheinen bei Bedarf: wenn die Maus darüber ist oder man schreibt. In den Settings auf „immer“
+  umstellbar. Ein gesetzter Pin bleibt sichtbar.
 - Ein leerer Sticky verschwindet beim Schließen ganz.
 - Einzelne Stickies klappen nicht am Bildschirmrand ein.
 - Über Spielen und Videos im Vollbild liegt nichts.
 
 ### Sidebar
 
-- Drei Verhalten: Docked, Overlay, Auto-hide. Monitor, Seite und Breite sind wählbar.
+- Vier Verhalten: Docked, Overlay, Auto-hide, Window. Bei den ersten drei sind Monitor, Seite und Breite wählbar.
+- Window verhält sich wie ein normales Fenster: frei verschiebbar, Größe frei wählbar, andere Fenster können es verdecken.
 - Beim allerersten Start aufgeklappt und Docked. Danach merkt sie sich Monitor, Seite, Breite, Verhalten und ob sie
-  aufgeklappt war. Fehlt der gemerkte Monitor, nimmt sie vorerst den Hauptmonitor.
+  aufgeklappt war, bei Window Platz und Größe. Fehlt der gemerkte Monitor, nimmt sie vorerst den Hauptmonitor.
 - Oben „New sticky“ und Suche, darunter alle Stickies, zuletzt geänderte zuerst. Offene sind markiert.
+- Die Liste zeigt Zeilen, in den Settings auf Karten umstellbar.
 - Klick öffnet einen Sticky an seinem letzten Platz. Herausziehen legt ihn dort ab, wo man loslässt.
 
 ### Löschen
@@ -62,6 +66,8 @@ Verbindung zu Taskroom, Abgleich zwischen Geräten.
 - **Beenden:** Einmal gestartet läuft Stickroom weiter, bis man „Quit“ wählt.
 - **Erinnerung:** Sie öffnet auch einen geschlossenen Sticky. War Stickroom aus, kommt sie beim nächsten Start. Bei Vollbild
   wartet sie, bis das Vollbild endet. Im Trash löst sie nicht aus.
+- **Window ist zu oder verdeckt:** Das Symbol neben der Uhr öffnet es oder holt es nach vorn. In der Taskleiste steht es wie jedes
+  andere Fenster.
 - **Zugeklappt bei Docked:** Die anderen Fenster bekommen den Platz zurück.
 - **Schrift am Anfang:** die normale Windows-Schrift.
 - **Backup-Ordner nicht erreichbar:** Stickroom zeigt das an und versucht es später erneut.
@@ -103,10 +109,10 @@ Für Docked dient DeskNote Sidebar als Vorlage. Der Code ist sehr jung und wird 
 
 ## 7. Ablauf
 
-0. **Klickbares Muster** für Sticky und Sidebar. Der Nutzer gibt es frei.
+0. **Klickbares Muster** für Sticky und Sidebar: [docs/muster/stufe-1](../muster/stufe-1/index.html). Freigegeben am 28.12.2026.
 1. **M1 Grundlage:** Pin Notes übernommen und gekürzt, eigener Name, neue Speicherung, Updates, „Stickroom Test“. Dazu ein früher
    technischer Versuch für Docked, weil dort das größte Risiko liegt.
-2. **M2 Sidebar:** alle drei Verhalten, Suche, Herausziehen, mehrere Monitore.
+2. **M2 Sidebar:** alle vier Verhalten, Suche, Herausziehen, mehrere Monitore.
 3. **M3 Alltag:** Trash, Templates, Erinnerungen, Backup, Aussehen, Start mit Windows.
 
 Claude baut und prüft in der Cloud und auf Windows-Rechnern von GitHub. Am Ende jedes Meilensteins testet der Nutzer mit einer

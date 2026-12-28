@@ -59,13 +59,14 @@ _Avoid_: Delete
 ## Sidebar
 
 **Sidebar** (Leiste):
-Leiste am linken oder rechten Rand eines gewählten Monitors mit allen **Stickies**. Die Leiste innerhalb der
-Taskroom-Oberfläche heißt dort ebenfalls Sidebar, ist aber etwas anderes.
+Die Fläche mit allen **Stickies**: je nach **Sidebar mode** eine Leiste am Bildschirmrand oder ein freies Fenster. Die
+Leiste innerhalb der Taskroom-Oberfläche heißt dort ebenfalls Sidebar, ist aber etwas anderes.
 _Avoid_: Dock, Notes list, Panel
 
 **Sidebar mode** (Verhalten der Leiste):
 Wie sich die **Sidebar** zu anderen Fenstern verhält. **Docked** (fest): Fenster rücken zur Seite. **Overlay**
 (darüber): Sie liegt über den Fenstern. **Auto-hide** (versteckt): Sie fährt aus, wenn die Maus den Rand berührt.
+**Window** (Fenster): Sie ist ein normales Fenster, frei verschiebbar, und kann verdeckt werden.
 _Avoid_: Ansicht, Layout
 
 ## Programm
