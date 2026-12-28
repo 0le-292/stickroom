@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for Pin Notes windows",
+  "description": "What Stickroom windows may do",
   "windows": [
     "*"
   ],
@@ -18,12 +18,7 @@
     "core:window:allow-hide",
     "core:window:allow-show",
     "opener:default",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister",
     "positioner:default",
-    "updater:default",
-    "process:allow-restart",
-    "process:allow-exit",
     "dialog:default",
     "dialog:allow-open",
     "dialog:allow-save"

@@ -71,15 +71,15 @@ pub struct NotesData {
     pub notes: Vec<Note>,
 }
 
-/// Where notes.json and settings.json live. `PIN_NOTES_DATA_DIR` overrides it so a
+/// Where notes.json and settings.json live. `STICKROOM_DATA_DIR` overrides it so a
 /// dev/test run never touches the real notes.
 pub fn data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("PIN_NOTES_DATA_DIR") {
+    if let Some(dir) = std::env::var_os("STICKROOM_DATA_DIR") {
         let dir = PathBuf::from(dir);
         fs::create_dir_all(&dir).ok();
         return dir;
     }
-    if let Some(proj_dirs) = ProjectDirs::from("com", "pinnotes", "Pin Notes") {
+    if let Some(proj_dirs) = ProjectDirs::from("com", "ole292", "Stickroom") {
         let dir = proj_dirs.data_dir().to_path_buf();
         fs::create_dir_all(&dir).ok();
         dir

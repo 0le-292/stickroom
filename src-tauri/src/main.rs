@@ -2,5 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    pin_notes_lib::run()
+    #[cfg(all(windows, feature = "docked-probe"))]
+    return stickroom_lib::docked_probe::run();
+    #[cfg(not(all(windows, feature = "docked-probe")))]
+    stickroom_lib::run()
 }

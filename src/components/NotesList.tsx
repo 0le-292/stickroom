@@ -5,8 +5,6 @@ import { noteListTitle, openFileAsNote, renameNote } from '../editor/importNote'
 import { formatReminder, shortReminder } from '../editor/reminders';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Note, NoteTemplate, NOTE_TEMPLATES, applyTemplatePlaceholders } from '../types';
-import { UpdateChecker } from './UpdateChecker';
-import { WhatsNew } from './WhatsNew';
 import { Backup } from './Backup';
 import { ListLoader } from './Loader';
 import { Presence } from './Presence';
@@ -586,8 +584,6 @@ export function NotesList() {
           )}
         </div>
       </Presence>
-      <WhatsNew />
-      <UpdateChecker />
     </div>
   );
 }

@@ -40,7 +40,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         "new_note",
         crate::i18n::tray_text(&lang, "new_note"),
         true,
-        Some("Ctrl+Alt+P"),
+        None::<&str>,
     )
     .map_err(|e| e.to_string())?;
     let notes_list = MenuItem::with_id(
@@ -48,7 +48,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         "notes_list",
         crate::i18n::tray_text(&lang, "notes_list"),
         true,
-        Some("Ctrl+Alt+L"),
+        None::<&str>,
     )
     .map_err(|e| e.to_string())?;
     let show_all = MenuItem::with_id(
@@ -64,7 +64,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         "hide_all",
         crate::i18n::tray_text(&lang, "hide_all"),
         true,
-        Some("Ctrl+Alt+H"),
+        None::<&str>,
     )
     .map_err(|e| e.to_string())?;
     let follow = CheckMenuItem::with_id(
@@ -156,7 +156,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
 
     let _tray = TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("Pin Notes")
+        .tooltip("Stickroom")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {

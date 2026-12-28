@@ -1,10 +1,13 @@
 mod clipboard;
 mod commands;
 mod copies;
+#[cfg(all(windows, feature = "docked-probe"))]
+mod docked;
+#[cfg(all(windows, feature = "docked-probe"))]
+pub mod docked_probe;
 mod edge_dock;
 mod hidden;
 mod hide_all;
-mod hotkey;
 mod import;
 mod pdf;
 mod reminders;
@@ -37,10 +40,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None::<Vec<&str>>))
         .manage(pdf::PrintPages::default())
@@ -127,11 +127,6 @@ pub fn run() {
                         eprintln!("Failed to sync auto start: {}", e);
                     }
                 }
-            }
-
-            // Register global hotkey (Alt+Shift+N)
-            if let Err(e) = hotkey::register_global_hotkey(app.handle()) {
-                eprintln!("Failed to register global hotkey: {}", e);
             }
 
             // Open the notes list window

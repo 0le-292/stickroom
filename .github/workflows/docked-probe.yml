@@ -1,0 +1,57 @@
+# Technical trial for the sidebar mode "Docked" (docs/specs/stufe-1.md, section 7).
+name: Docked probe
+
+on:
+  push:
+    paths:
+      - src-tauri/src/docked.rs
+      - src-tauri/src/docked_probe.rs
+      - .github/workflows/docked-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: probe-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --locked --features docked-probe
+        working-directory: src-tauri
+      - name: Dock, move, collapse
+        shell: pwsh
+        run: |
+          Write-Host "Explorer: $((Get-Process explorer -ErrorAction SilentlyContinue).Count)"
+          $out = & src-tauri/target/debug/stickroom.exe 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $out -split "`r?`n" | Where-Object { $_ } | ForEach-Object { Write-Host $_; if ($_ -match '^PROBE|panick|rror') { Write-Host "::notice title=Docked::$_" } }
+          if ($code -ne 0) { Write-Host "::error::Exit code $code"; exit 1 }
+      - name: Kill the program while docked
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          function Area { [System.Windows.Forms.SystemInformation]::WorkingArea.ToString() }
+          $start = Area
+          $p = Start-Process src-tauri/target/debug/stickroom.exe -ArgumentList '--hold' -PassThru
+          Start-Sleep 10
+          $held = Area
+          Stop-Process -Id $p.Id -Force
+          $after = foreach ($s in 1..5) { Start-Sleep 2; "$($s * 2)s $(Area)" }
+          Write-Host "::notice title=Kill::start $start | docked $held | after kill $($after -join ' ; ')"
+          if ($held -eq $start) { Write-Host "::error::Never docked"; exit 1 }
+          if ((Area) -ne $start) { Write-Host "::error::Space stays reserved after a crash"; exit 1 }

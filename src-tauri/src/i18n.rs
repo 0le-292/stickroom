@@ -67,9 +67,9 @@ pub fn tray_text(lang: &str, key: &str) -> &'static str {
 pub fn window_title(lang: &str, is_note: bool) -> &'static str {
     if lang == "en" {
         if is_note {
-            "Pin Note"
+            "Sticky"
         } else {
-            "Pin Notes"
+            "Stickroom"
         }
     } else {
         "便笺"

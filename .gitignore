@@ -23,5 +23,5 @@ dist-ssr
 *.sln
 *.sw?
 
-# Tauri updater private key — NEVER commit this
-src-tauri/.tauri/updater.key
+# Schlüssel für die Updates: nie ins Repo
+*.key
