@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export type Theme = 'light' | 'dark';
 
-const STORAGE_KEY = 'pinnotes-theme';
+const STORAGE_KEY = 'stickroom-theme';
 
 function readStored(): Theme {
   try {

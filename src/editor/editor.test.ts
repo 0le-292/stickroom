@@ -319,23 +319,12 @@ describe('find in note', () => {
   });
 });
 
-describe('save as', () => {
-  const md = '# Meeting notes\nAttendees: **Sara**\n- [x] Send slides\n- [ ] Book =={pink}room==\n- coffee\n> quote\n![](images/abc.png)\nPrice `a*b`';
-  it('title and image paths', async () => {
-    const { noteTitle, imagePaths, imagesFolderFor } = await import('./exportNote');
-    expect(noteTitle(md)).toBe('Meeting notes');
-    expect(noteTitle('![](images/x.png)\n')).toBe('Pin Note');
-    expect(noteTitle('# a/b: c?')).toBe('a-b- c-');
+describe('a note as HTML (copying)', () => {
+  const md = '# Meeting notes\nAttendees: **Sara**\n- [x] Send slides\n- [ ] Book =={pink}room==\n> quote\n![](images/abc.png)';
+  it('keeps headings, checkboxes, highlights and pictures, and escapes HTML', async () => {
+    const { imagePaths, noteBodyHtml } = await import('./noteHtml');
     expect(imagePaths(md)).toEqual(['images/abc.png']);
-    expect(imagesFolderFor('My notes 1.md')).toBe('My-notes-1-images');
-  });
-  it('plain text has no markdown marks', async () => {
-    const { noteToText } = await import('./exportNote');
-    expect(noteToText(md)).toBe('Meeting notes\nAttendees: Sara\n[x] Send slides\n[ ] Book room\n• coffee\nquote\n[Image]\nPrice a*b');
-  });
-  it('web page has headings, checkboxes, highlights and embedded pictures, and escapes HTML', async () => {
-    const { noteToHtmlPage } = await import('./exportNote');
-    const html = noteToHtmlPage(md + '\n<script>x</script>', (p) => (p === 'images/abc.png' ? 'data:image/png;base64,AAA' : p));
+    const html = noteBodyHtml(md + '\n<script>x</script>', (p) => (p === 'images/abc.png' ? 'data:image/png;base64,AAA' : p));
     expect(html).toContain('<h1>Meeting notes</h1>');
     expect(html).toContain('<strong>Sara</strong>');
     expect(html).toContain('☑ <s>Send slides</s>');
@@ -343,40 +332,5 @@ describe('save as', () => {
     expect(html).toContain('<img src="data:image/png;base64,AAA"');
     expect(html).toContain('<blockquote>quote</blockquote>');
     expect(html).not.toContain('<script>x');
-    expect(html).toContain('<title>Meeting notes</title>');
-  });
-  it('PDF page is laid out for paper and keeps colours', async () => {
-    const { noteToHtmlPage } = await import('./exportNote');
-    const page = noteToHtmlPage(md, (p) => p, '#c8e6c9', true);
-    expect(page).toContain('print-color-adjust: exact');
-    expect(page).toContain('footer { display: none; }');
-    expect(page).toContain('border-top: 6px solid #c8e6c9');
-    expect(noteToHtmlPage(md, (p) => p)).not.toContain('print-color-adjust');
-  });
-  it('Word runs keep bold, highlight colours, code and pictures', async () => {
-    const { inlinePieces } = await import('./docx');
-    expect(inlinePieces('Book =={pink}**big** room== now')).toEqual([
-      { text: 'Book ' },
-      { text: 'big', mark: 'F8BBD9', bold: true },
-      { text: ' room', mark: 'F8BBD9' },
-      { text: ' now' },
-    ]);
-    expect(inlinePieces('a `x*y*z` ![cat](images/c.png) ~~old~~ *it*')).toEqual([
-      { text: 'a ' },
-      { text: 'x*y*z', code: true },
-      { text: ' ' },
-      { image: 'images/c.png', alt: 'cat' },
-      { text: ' ' },
-      { text: 'old', strike: true },
-      { text: ' ' },
-      { text: 'it', italic: true },
-    ]);
-  });
-  it('Word document is a valid .docx (zip) file', async () => {
-    const { noteToDocx } = await import('./docx');
-    const b64 = await noteToDocx(md + '\n中文笔记', () => undefined);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    expect(String.fromCharCode(bytes[0], bytes[1])).toBe('PK');
-    expect(bytes.length).toBeGreaterThan(2000);
   });
 });

@@ -32,6 +32,7 @@ jobs:
           key: checks-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - run: npm test
+      - run: node scripts/check-network.mjs
       - run: npm run build
       - run: cargo test --locked
         working-directory: src-tauri

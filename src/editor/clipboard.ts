@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { EditorView } from '@codemirror/view';
-import { imagePaths, noteBodyHtml } from './exportNote';
+import { imagePaths, noteBodyHtml } from './noteHtml';
 import { insertImage } from './images';
 
 // Copying and pasting. Other apps get real pictures and clean text (never the
@@ -45,7 +45,7 @@ function copy(event: ClipboardEvent, view: EditorView, cut: boolean): boolean {
   const html = `<meta charset="utf-8">${noteBodyHtml(note, (p) => p)}`;
   // After this event has finished writing its plain text, add the pictures.
   setTimeout(() => {
-    invoke('copy_note', { plain, html, note, images }).catch((err) => console.error('[Pin Notes] Copy failed:', err));
+    invoke('copy_note', { plain, html, note, images }).catch((err) => console.error('[Stickroom] Copy failed:', err));
   }, 0);
   if (cut && !view.state.readOnly) {
     view.dispatch({ changes: ranges.map((r) => ({ from: r.from, to: r.to })), scrollIntoView: true, userEvent: 'delete.cut' });

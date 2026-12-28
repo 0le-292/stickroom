@@ -1,6 +1,5 @@
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,8 +22,6 @@ pub struct Note {
     pub created_at: i64,
     pub updated_at: i64,
     pub is_visible: bool,
-    #[serde(default)]
-    pub is_pinned: bool,
     /// Remembered font family for this note (CSS value). Empty = app default.
     #[serde(default)]
     pub font: String,
@@ -56,7 +53,6 @@ impl Note {
             created_at: now,
             updated_at: now,
             is_visible: true,
-            is_pinned: false,
             font: String::new(),
             font_size: 0,
             always_on_top: true,
@@ -120,7 +116,7 @@ pub fn read_json_with_backup<T: serde::de::DeserializeOwned + Default>(path: &Pa
         }
         let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
         let aside = sibling(path, &format!(".corrupt-{}", stamp));
-        eprintln!("[Pin Notes] {} is damaged; kept as {}", path.display(), aside.display());
+        eprintln!("[Stickroom] {} is damaged; kept as {}", path.display(), aside.display());
         let _ = fs::rename(path, &aside);
     }
     parse(&sibling(path, ".bak")).unwrap_or_default()
@@ -131,8 +127,6 @@ pub struct NotesStorage {
     pub file_path: PathBuf,
     /// Set by every change; the background writer flushes to disk when it sees it.
     dirty: AtomicBool,
-    /// Notes whose text/metadata changed and should be mirrored to the Obsidian vault.
-    changed_ids: Mutex<HashSet<String>>,
     /// One writer at a time (the background flusher and the exit flush can race).
     write_lock: Mutex<()>,
     /// Wakes the background writer, so it sleeps (no timer) while nothing changes.
@@ -152,17 +146,13 @@ impl NotesStorage {
             data: Mutex::new(data),
             file_path,
             dirty: AtomicBool::new(false),
-            changed_ids: Mutex::new(HashSet::new()),
             write_lock: Mutex::new(()),
             wake: (Mutex::new(()), Condvar::new()),
             deleted: Mutex::new(Vec::new()),
         }
     }
 
-    fn mark(&self, id: Option<&str>) {
-        if let (Some(id), Ok(mut ids)) = (id, self.changed_ids.lock()) {
-            ids.insert(id.to_string());
-        }
+    fn mark(&self) {
         self.dirty.store(true, Ordering::SeqCst);
         let _guard = self.wake.0.lock();
         self.wake.1.notify_all();
@@ -197,24 +187,16 @@ impl NotesStorage {
         Ok(true)
     }
 
-    /// Ids changed since the last call (for the vault mirror).
-    pub fn take_changed_ids(&self) -> Vec<String> {
-        self.changed_ids
-            .lock()
-            .map(|mut ids| ids.drain().collect())
-            .unwrap_or_default()
-    }
-
     pub fn create_note(&self, note: Note) -> Result<Note, String> {
         let mut data = self.data.lock().map_err(|e| e.to_string())?;
         data.notes.push(note.clone());
         drop(data);
-        self.mark(Some(&note.id));
+        self.mark();
         Ok(note)
     }
 
     /// Save edits coming from a note window. Only the fields the window owns are taken;
-    /// position, visibility, pin and on-top are managed by the app, so a stale copy
+    /// position, visibility and on-top are managed by the app, so a stale copy
     /// from the window can't undo them. Windows also save when they lose focus: with
     /// nothing changed, that is not an edit (no new date, no file write).
     pub fn update_note(&self, edited: Note) -> Result<Note, String> {
@@ -237,7 +219,7 @@ impl NotesStorage {
         .ok_or_else(|| "Note not found".to_string())
     }
 
-    /// Change one note in place. `touch` bumps `updated_at` and queues an Obsidian mirror
+    /// Change one note in place. `touch` bumps `updated_at`
     /// (content edits); window moves and show/hide pass false.
     pub fn update_note_with(
         &self,
@@ -255,7 +237,7 @@ impl NotesStorage {
         }
         let out = note.clone();
         drop(data);
-        self.mark(if touch { Some(id) } else { None });
+        self.mark();
         Ok(Some(out))
     }
 
@@ -266,7 +248,7 @@ impl NotesStorage {
         if let (Some(note), Ok(mut deleted)) = (gone, self.deleted.lock()) {
             deleted.push(note);
         }
-        self.mark(None);
+        self.mark();
         Ok(())
     }
 
@@ -291,7 +273,7 @@ impl NotesStorage {
     }
 
     /// Folder for pasted images, next to notes.json. Notes reference them as
-    /// `![](images/<file>)`, the same relative path used in the Obsidian vault.
+    /// `![](images/<file>)`.
     pub fn images_dir(&self) -> PathBuf {
         self.file_path
             .parent()
@@ -353,8 +335,7 @@ impl NotesStorage {
             .is_some_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with(&prefix)))
     }
 
-    /// A pasted image as a `data:` URL, so it can travel inside copied HTML and
-    /// exported web pages.
+    /// A pasted image as a `data:` URL, so it can travel inside copied HTML.
     pub fn image_data_url(&self, path: &str) -> Result<String, String> {
         use base64::Engine;
         let name = image_name(path).ok_or("Not an image path")?;
@@ -369,32 +350,6 @@ impl NotesStorage {
         Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
     }
 
-    /// Write an exported note to `path`; with `images_folder`, also copy the note's
-    /// pictures into that folder next to the file (for Markdown exports).
-    pub fn export_note(&self, path: &Path, contents: &str, images_folder: Option<&str>, images: &[String]) -> Result<(), String> {
-        fs::write(path, contents).map_err(|e| e.to_string())?;
-        if let Some(folder) = images_folder.filter(|f| !f.is_empty() && !f.contains(['/', '\\']) && *f != "..") {
-            let dir = path.parent().unwrap_or(Path::new(".")).join(folder);
-            for img in images {
-                if let Some(name) = image_name(img) {
-                    let src = self.images_dir().join(name);
-                    if src.exists() {
-                        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                        fs::copy(&src, dir.join(name)).map_err(|e| e.to_string())?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Write an exported file (e.g. a Word document) to a path the user picked.
-pub fn write_export(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if bytes.is_empty() {
-        return Err("Nothing to save".into());
-    }
-    fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
 /// The file name inside `images/` if `path` is a safe `images/<file>` path
@@ -407,28 +362,12 @@ pub fn image_name(path: &str) -> Option<&str> {
     ok.then_some(name)
 }
 
-/// `images/<file>` paths referenced by `![...](images/<file>)` in a note.
-pub fn image_refs(content: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = content;
-    while let Some(i) = rest.find("](images/") {
-        let after = &rest[i + 2..];
-        let end = after.find(')').unwrap_or(after.len());
-        let path = &after[..end];
-        if image_name(path).is_some() && !out.iter().any(|p: &String| p == path) {
-            out.push(path.to_string());
-        }
-        rest = &after[end..];
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pinnotes-test-{}-{}", name, std::process::id()));
+        let dir = std::env::temp_dir().join(format!("stickroom-test-{}-{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir.join("notes.json")
@@ -472,7 +411,6 @@ mod tests {
         s.update_note_with("a", false, |n| {
             n.position_x = 500;
             n.is_visible = false;
-            n.is_pinned = true;
             n.always_on_top = false;
         })
         .unwrap();
@@ -482,7 +420,6 @@ mod tests {
         assert_eq!(saved.content, "typed");
         assert_eq!(saved.position_x, 500);
         assert!(!saved.is_visible);
-        assert!(saved.is_pinned);
         assert!(!saved.always_on_top);
     }
 
@@ -541,7 +478,7 @@ mod tests {
         b.content = format!("![]({})", path);
         s.create_note(a).unwrap();
         s.create_note(b).unwrap();
-        assert_eq!(image_refs(&format!("![]({}) ![](images/../etc)", path)), vec![path.clone()]);
+        assert_eq!(image_name("images/../etc"), None);
         let file = s.images_dir().join(&path["images/".len()..]);
         // Undo after a delete brings the note back with its picture
         s.delete_note("a").unwrap();
@@ -578,17 +515,15 @@ mod tests {
         n.updated_at = 100;
         s.create_note(n.clone()).unwrap();
         s.flush().unwrap();
-        s.take_changed_ids();
         // clicking away without typing
         assert_eq!(s.update_note(n.clone()).unwrap().updated_at, 100);
         assert!(!s.flush().unwrap());
         // resizing is remembered, but isn't an edit
         n.width = 400;
         assert_eq!(s.update_note(n.clone()).unwrap().updated_at, 100);
-        assert!(s.flush().unwrap() && s.take_changed_ids().is_empty());
+        assert!(s.flush().unwrap());
         n.content = "typed".into();
         assert!(s.update_note(n).unwrap().updated_at > 100);
-        assert_eq!(s.take_changed_ids(), vec!["a".to_string()]);
     }
 
     /// A damaged notes file must not take the pictures with it.
@@ -616,22 +551,6 @@ mod tests {
         assert!(rx.recv_timeout(std::time::Duration::from_millis(150)).is_err());
         s.create_note(Note::new("a".into(), "#fff".into(), 0, 0)).unwrap();
         assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
-    }
-
-    #[test]
-    fn export_writes_the_file_and_copies_pictures_safely() {
-        let p = tmp("export");
-        let s = NotesStorage::at(p.clone());
-        let img = s.save_image(&[137, 80, 78, 71], "png").unwrap();
-        assert!(s.image_data_url(&img).unwrap().starts_with("data:image/png;base64,iVBORw"));
-        assert!(s.image_data_url("images/../notes.json").is_err());
-        let out = p.parent().unwrap().join("My note.md");
-        s.export_note(&out, "# Hi", Some("My-note-images"), &[img.clone(), "images/../x".into()]).unwrap();
-        assert_eq!(fs::read_to_string(&out).unwrap(), "# Hi");
-        assert!(p.parent().unwrap().join("My-note-images").join(&img["images/".len()..]).exists());
-        // a folder name that tries to leave the export location is ignored
-        s.export_note(&out, "x", Some("../evil"), std::slice::from_ref(&img)).unwrap();
-        assert!(!p.parent().unwrap().parent().unwrap().join("evil").exists());
     }
 
     #[test]

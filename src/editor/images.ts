@@ -84,7 +84,7 @@ export async function insertImage(view: EditorView, file: Blob): Promise<void> {
       userEvent: 'input.paste',
     });
   } catch (err) {
-    console.error('[Pin Notes] Could not paste the image:', err);
+    console.error('[Stickroom] Could not paste the image:', err);
   }
 }
 

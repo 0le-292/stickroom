@@ -15,7 +15,6 @@ interface NoteStore {
   setSize: (width: number, height: number) => void;
   setOnTop: (onTop: boolean) => Promise<void>;
   save: () => Promise<void>;
-  pullExternal: () => Promise<void>;
   closeNote: () => Promise<void>;
 }
 
@@ -39,7 +38,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
         set({ error: 'Note not found', isLoading: false });
       }
     } catch (error) {
-      console.error('[Pin Notes] Failed to load note:', error);
+      console.error('[Stickroom] Failed to load note:', error);
       set({ error: String(error), isLoading: false });
     }
   },
@@ -103,7 +102,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     try {
       await invoke('set_note_on_top', { id: note.id, onTop });
     } catch (error) {
-      console.error('[Pin Notes] Failed to change keep-on-top:', error);
+      console.error('[Stickroom] Failed to change keep-on-top:', error);
     }
   },
 
@@ -114,23 +113,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     try {
       await invoke<Note>('update_note', { note });
     } catch (error) {
-      console.error('[Pin Notes] Failed to save note:', error);
-    }
-  },
-
-  // Silently refresh this note from storage if it changed underneath us (e.g. the
-  // user edited the matching file in Obsidian and the background sync pulled it in).
-  // Caller is responsible for only invoking this when the editor isn't being typed in.
-  pullExternal: async () => {
-    const { note } = get();
-    if (!note) return;
-    try {
-      const fresh = await invoke<Note | null>('get_note', { id: note.id });
-      if (fresh && fresh.content !== note.content) {
-        set({ note: { ...note, content: fresh.content, updated_at: fresh.updated_at } });
-      }
-    } catch (error) {
-      console.warn('[Pin Notes] External refresh failed:', error);
+      console.error('[Stickroom] Failed to save note:', error);
     }
   },
 
@@ -148,7 +131,7 @@ export const useNoteStore = create<NoteStore>((set, get) => ({
     try {
       await invoke('close_note', { id: note.id });
     } catch (error) {
-      console.error('[Pin Notes] Failed to close note:', error);
+      console.error('[Stickroom] Failed to close note:', error);
     }
   },
 }));

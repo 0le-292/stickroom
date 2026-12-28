@@ -1,5 +1,5 @@
 //! Reminders: a note can be set to pop up at a time. A background tick (lib.rs) fires
-//! the ones that are due, including any that came due while Pin Notes wasn't running.
+//! the ones that are due, including any that came due while Stickroom wasn't running.
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -49,14 +49,7 @@ pub fn fire_due(app: &AppHandle) {
         });
         let _ = show_note(app, &id, true);
         if let Some(window) = app.get_webview_window(&note_label(&id)) {
-            // Back from the screen edge if it was docked there, and ask for attention
-            // (taskbar flash on Windows, Dock bounce on macOS).
-            if crate::edge_dock::is_docked_hidden(app, &id) {
-                let (app, id) = (app.clone(), id.clone());
-                tauri::async_runtime::spawn(async move {
-                    let _ = crate::edge_dock::reveal_docked_note(app, id).await;
-                });
-            }
+            // Taskbar flash.
             let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
         }
         let _ = app.emit_to(note_label(&id).as_str(), "note-reminder", ());

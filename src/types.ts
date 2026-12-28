@@ -1,4 +1,4 @@
-import type { Language, MessageKey } from './store/i18n';
+import type { MessageKey } from './store/i18n';
 
 export interface Note {
   id: string;
@@ -11,7 +11,6 @@ export interface Note {
   created_at: number;
   updated_at: number;
   is_visible: boolean;
-  is_pinned: boolean;
   // Remembered font for this note (one of NOTE_FONTS[].value). Empty/undefined = default.
   font?: string;
   // Remembered text size in px. 0/undefined = default (DEFAULT_FONT_SIZE).
@@ -88,115 +87,24 @@ export type HighlighterColor = keyof typeof HIGHLIGHTER_COLORS;
 
 // Available fonts for notes
 export const NOTE_FONTS = [
-  { nameKey: 'font.handwriting', value: "'Caveat', 'Patrick Hand', cursive" },
   { nameKey: 'font.clean', value: "'Segoe UI', system-ui, sans-serif" },
+  { nameKey: 'font.handwriting', value: "'Caveat', 'Patrick Hand', cursive" },
   { nameKey: 'font.mono', value: "'Cascadia Code', 'Fira Code', monospace" },
 ] as const;
 
-// Note templates — quick starting points. `{{date}}` / `{{time}}` are filled in at
-// creation time. Users can add their own by dropping .md files in a `Templates` folder
-// inside their connected Obsidian vault (see get_vault_templates).
-export interface NoteTemplate {
-  name: string;
-  content: string;
-  builtin?: boolean;
-}
-
-// Built-in templates are translated: `nameKey` is the i18n key, `content` holds
-// one localized starting document per language.
-export interface BuiltinTemplate {
-  nameKey: MessageKey;
-  content: Record<Language, string>;
-  builtin: true;
-}
-
-export const NOTE_TEMPLATES: BuiltinTemplate[] = [
-  {
-    nameKey: 'template.todo',
-    builtin: true,
-    content: {
-      zh: '# 待办事项\n\n- [ ] \n- [ ] \n- [ ] ',
-      en: '# To-do\n\n- [ ] \n- [ ] \n- [ ] ',
-    },
-  },
-  {
-    nameKey: 'template.daily',
-    builtin: true,
-    content: {
-      zh: '# {{date}}\n\n## 今日重点\n\n## 记录\n\n## 已完成\n',
-      en: '# {{date}}\n\n## Focus\n\n## Notes\n\n## Done\n',
-    },
-  },
-  {
-    nameKey: 'template.meeting',
-    builtin: true,
-    content: {
-      zh: '# 会议：{{date}}\n\n参会人员：\n\n## 议程\n- \n\n## 记录\n\n## 待办事项\n- [ ] ',
-      en: '# Meeting: {{date}}\n\nAttendees: \n\n## Agenda\n- \n\n## Notes\n\n## Action items\n- [ ] ',
-    },
-  },
-  {
-    nameKey: 'template.project',
-    builtin: true,
-    content: {
-      zh: '# 项目：\n\n## 目标\n\n## 里程碑\n- [ ] \n- [ ] \n\n## 记录\n',
-      en: '# Project: \n\n## Goal\n\n## Milestones\n- [ ] \n- [ ] \n\n## Notes\n',
-    },
-  },
-  {
-    nameKey: 'template.habit',
-    builtin: true,
-    content: {
-      zh: '# 习惯：{{date}}\n\n- [ ] 喝水\n- [ ] 运动\n- [ ] 阅读\n- [ ] 睡眠 8 小时',
-      en: '# Habits: {{date}}\n\n- [ ] Water\n- [ ] Exercise\n- [ ] Read\n- [ ] Sleep 8h',
-    },
-  },
-  {
-    nameKey: 'template.book',
-    builtin: true,
-    content: {
-      zh: '# 书名：\n\n作者：\n\n## 核心观点\n- \n\n## 摘录\n> \n\n## 收获\n- ',
-      en: '# Book: \n\nAuthor: \n\n## Key ideas\n- \n\n## Quotes\n> \n\n## Takeaways\n- ',
-    },
-  },
-  {
-    nameKey: 'template.prosCons',
-    builtin: true,
-    content: {
-      zh: '# 决策：\n\n## 优点\n- \n\n## 缺点\n- ',
-      en: '# Decision: \n\n## Pros\n- \n\n## Cons\n- ',
-    },
-  },
-  {
-    nameKey: 'template.grocery',
-    builtin: true,
-    content: {
-      zh: '# 购物清单\n\n- [ ] \n- [ ] \n- [ ] ',
-      en: '# Groceries\n\n- [ ] \n- [ ] \n- [ ] ',
-    },
-  },
-  {
-    nameKey: 'template.quick',
-    builtin: true,
-    content: {
-      zh: '- \n- \n- ',
-      en: '- \n- \n- ',
-    },
-  },
+// Built-in templates. `{{date}}` / `{{time}}` are filled in when a note is created.
+export const NOTE_TEMPLATES: { nameKey: MessageKey; content: string }[] = [
+  { nameKey: 'template.todo', content: '# To-do\n\n- [ ] \n- [ ] \n- [ ] ' },
+  { nameKey: 'template.meeting', content: '# Meeting {{date}}\n\nAttendees: \n\n## Notes\n- \n\n## To-do\n- [ ] ' },
+  { nameKey: 'template.groceries', content: '# Groceries\n\n- [ ] \n- [ ] \n- [ ] ' },
 ];
 
 // Fill {{date}} / {{time}} placeholders with the current local date/time.
 export function applyTemplatePlaceholders(content: string): string {
   const now = new Date();
   return content
-    .replace(/\{\{date\}\}/g, now.toLocaleDateString())
-    .replace(/\{\{time\}\}/g, now.toLocaleTimeString());
-}
-
-// Generate a slight random rotation for natural sticky note feel
-export function getRandomRotation(): number {
-  // Returns a value between -2 and 2 degrees
-  return (Math.random() - 0.5) * 4;
+    .replace(/\{\{date\}\}/g, now.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }))
+    .replace(/\{\{time\}\}/g, now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }));
 }
 
 // Convert a light pastel note color into a dark-mode surface that KEEPS the hue.

@@ -17,7 +17,6 @@ const make = (id: string, content: string): Note => ({
   created_at: now(),
   updated_at: now(),
   is_visible: true,
-  is_pinned: false,
   font: '',
   font_size: 0,
   always_on_top: true,
@@ -33,12 +32,7 @@ const notes = new Map<string, Note>([
 (window as unknown as { __saveCount: number }).__saveCount = 0;
 
 export function installMockTauri() {
-  if (location.search.includes('whatsnew')) {
-    localStorage.setItem('pinnotes-seen-version', '1.0.10');
-  }
   const deleted = new Map<string, Note>();
-  let backupFormat = /\bpdf\b/.test(location.search) ? 'pdf' : 'md';
-  let backupPath: string | null = /backup|missing/.test(location.search) ? '/Users/you/Dropbox/Pin Notes' : null;
   // ?reminder gives the to-do note a reminder later today (notes list preview).
   if (location.search.includes('reminder')) {
     const n = notes.get('todo');
@@ -70,8 +64,6 @@ export function installMockTauri() {
         if (n) notes.set(n.id, { ...n, content: a.content as string, updated_at: now() });
         return null;
       }
-            case 'import_file':
-        return { kind: 'markdown', text: '# Imported note\n- [x] came from a file', data: '' };
       case 'create_note': {
         const id = `n${notes.size + 1}`;
         const n = { ...[...notes.values()][0], id, content: (a.content as string) ?? '', updated_at: now() };
@@ -99,7 +91,6 @@ export function installMockTauri() {
         if (n) notes.set(n.id, n);
         return null;
       }
-      case 'hide_note':
       case 'copy_note':
         (window as unknown as { __lastCopy: unknown }).__lastCopy = { cmd, ...a };
         return null;
@@ -109,45 +100,10 @@ export function installMockTauri() {
       case 'close_note':
       case 'open_note':
         return null;
-      // ?update shows the update popup, ?whatsnew the after-update card.
-      case 'plugin:app|version':
-        return location.search.includes('update') ? '1.0.10' : '1.1.0';
-      case 'plugin:updater|check':
-        return location.search.includes('update')
-          ? {
-              rid: 1,
-              currentVersion: '1.0.10',
-              version: '1.1.0',
-              date: '',
-              body: "## Pin Notes v1.1.0\n\n### What's new\n\n- Smoother writing: the page follows your cursor\n- Undo and redo work everywhere\n- Notes remember where you put them\n- Safer saving with a backup copy\n\n### Installation\n- Windows",
-              rawJson: {},
-            }
-          : null;
-      case 'plugin:dialog|open':
-        return '/Users/you/Dropbox';
-      // ?backup starts with backup on, ?missing with its folder gone, ?busy picks a folder in use.
-      case 'set_obsidian_vault':
-        backupFormat = (a.format as string) ?? backupFormat;
-        backupPath = `${a.dir}${a.subfolder ? '/Pin Notes' : ''}`;
-        return notes.size;
-      case 'disconnect_obsidian':
-        backupPath = null;
-        return null;
-      case 'check_backup_folder':
-        return { other_notes: location.search.includes('busy') ? 12 : 0, subfolder: true };
-      case 'backup_folder_ok':
-        return !location.search.includes('missing');
       case 'get_data_dir':
         return '/mock';
       case 'read_image':
         return window.__pinImages?.[(a.path as string) ?? ''] ?? '';
-      case 'export_note':
-      case 'export_pdf':
-      case 'export_file':
-        (window as unknown as { __lastExport: unknown }).__lastExport = { cmd, ...a };
-        return null;
-      case 'plugin:dialog|save':
-        return `/Users/you/Desktop/${((a.options as { defaultPath?: string })?.defaultPath) ?? 'note.md'}`;
       case 'save_image': {
         const bytes = args as unknown as Uint8Array;
         let bin = '';
@@ -156,10 +112,6 @@ export function installMockTauri() {
         window.__pinImages = { ...(window.__pinImages ?? {}), [path]: `data:image/png;base64,${btoa(bin)}` };
         return path;
       }
-      case 'backup_status':
-        return { path: backupPath, format: backupFormat, progress: { left: backupFormat === 'md' ? 0 : 3, failed: 0 } };
-      case 'get_vault_templates':
-        return [];
       default:
         return null;
     }

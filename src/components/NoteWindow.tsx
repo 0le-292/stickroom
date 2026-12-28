@@ -1,14 +1,12 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { getCurrentWindow, currentMonitor, LogicalSize, LogicalPosition } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { useNoteStore } from '../store/noteStore';
 import { NoteEditor } from './NoteEditor';
 import { ColorPicker } from './ColorPicker';
 import { MoreMenu } from './MoreMenu';
 import { NoteLoader } from './Loader';
 import { Presence } from './Presence';
-import { saveNoteAs, type ExportFormat } from '../editor/exportNote';
 import { formatReminder } from '../editor/reminders';
 import { NOTE_FONTS, toDarkPastel, lightenColor, isDarkColor, DEFAULT_FONT_SIZE, stepFontSize, hasMarkdown } from '../types';
 import { useTheme } from '../store/theme';
@@ -20,21 +18,6 @@ const RIGHT_BUTTONS = ['bell', 'find', 'pin'] as const;
 interface NoteWindowProps {
   noteId: string;
 }
-
-interface AppSettings {
-  vault_path: string | null;
-  edge_dock_enabled: boolean;
-  auto_start: boolean;
-}
-
-interface SettingsChangedPayload {
-  edge_dock_enabled: boolean;
-  auto_start: boolean;
-}
-
-const EDGE_SNAP_DEBOUNCE_MS = 300;
-const EDGE_AUTO_HIDE_DELAY_MS = 500;
-const EDGE_MOVE_BUFFER_MS = 650;
 
 export function NoteWindow({ noteId }: NoteWindowProps) {
   const {
@@ -49,7 +32,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     setOnTop,
     closeNote,
     save,
-    pullExternal,
   } = useNoteStore();
 
   const [showColorPicker, setShowColorPicker] = useState(false);
@@ -58,15 +40,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const theme = useTheme();
-  const { t, lang } = useI18n();
-  const [edgeDockEnabled, setEdgeDockEnabled] = useState(false);
-  const dockedRef = useRef(false);
-  const hiddenRef = useRef(false);
-  const mouseInsideRef = useRef(false);
-  const suppressMovedUntilRef = useRef(0);
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const { t } = useI18n();
   // The preview/edit (eye) toggle only applies to notes that actually contain markdown
   // or rendered template content — plain notes never show it.
   const canPreview = useMemo(() => (note ? hasMarkdown(note.content) : false), [note?.content]);
@@ -85,11 +59,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
   useEffect(() => {
     loadNote(noteId);
   }, [noteId, loadNote]);
-
-  // Keep the OS window title in the active language.
-  useEffect(() => {
-    getCurrentWindow().setTitle(t('app.noteTitle')).catch(() => {});
-  }, [lang, t]);
 
   // The window is created hidden (see create_note_window). Reveal it only once the note
   // has actually rendered, so it opens smoothly instead of flashing an empty window.
@@ -138,176 +107,8 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     };
   }, []);
 
-  // Text changed in Obsidian (the app says so after a sync). Not while the user is typing
-  // here, so in-progress words are never replaced; it is picked up when they leave.
-  useEffect(() => {
-    const typing = () => document.hasFocus() && !!document.activeElement?.closest('.cm-editor');
-    let missed = false;
-    const unlistenP = listen('notes-pulled', () => {
-      if (typing()) missed = true;
-      else pullExternal();
-    });
-    const onBlur = () => {
-      if (!missed) return;
-      missed = false;
-      pullExternal();
-    };
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      unlistenP.then((un) => un()).catch(() => {});
-    };
-  }, [pullExternal]);
-
-  // QQ-style edge docking: read the current setting, and react to tray toggles.
-  // Turning the feature off reveals any hidden note immediately.
-  useEffect(() => {
-    let active = true;
-    invoke<AppSettings>('get_settings')
-      .then((settings) => {
-        if (active) setEdgeDockEnabled(settings.edge_dock_enabled);
-      })
-      .catch(() => {});
-
-    const unlistenP = listen<SettingsChangedPayload>('settings-changed', (event) => {
-      setEdgeDockEnabled(event.payload.edge_dock_enabled);
-      if (event.payload.edge_dock_enabled) return;
-      if (hideTimerRef.current) {
-        clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = null;
-      }
-      if (moveTimerRef.current) {
-        clearTimeout(moveTimerRef.current);
-        moveTimerRef.current = null;
-      }
-      if (hiddenRef.current) {
-        hiddenRef.current = false;
-        invoke('reveal_docked_note', { noteId }).catch(() => {});
-      }
-      dockedRef.current = false;
-    });
-
-    return () => {
-      active = false;
-      unlistenP.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, [noteId]);
-
-  const moveNoteToEdge = useCallback(async (autoHide: boolean) => {
-    suppressMovedUntilRef.current = performance.now() + EDGE_MOVE_BUFFER_MS;
-    if (autoHide) {
-      // 正在编辑/输入，或鼠标已经回到窗口内时，绝不自动收起。
-      // hasFocus() 保证只有窗口真正持有时才算“编辑中”，避免残留的 DOM 焦点
-      // （点过一次编辑器后 activeElement 不会自动清空）把隐藏永久拦截掉。
-      const editing =
-        document.hasFocus() && !!document.activeElement?.closest('.cm-editor');
-      if (editing || mouseInsideRef.current) return false;
-    }
-    try {
-      const edge = await invoke<string | null>('snap_note_to_edge', { noteId, autoHide });
-      if (autoHide) {
-        hiddenRef.current = edge != null;
-      } else {
-        hiddenRef.current = false;
-        dockedRef.current = edge != null;
-      }
-      return edge != null;
-    } catch {
-      return false;
-    }
-  }, [noteId]);
-
-  const revealDockedNote = useCallback(async () => {
-    suppressMovedUntilRef.current = performance.now() + EDGE_MOVE_BUFFER_MS;
-    try {
-      const revealed = await invoke<boolean>('reveal_docked_note', { noteId });
-      if (revealed) {
-        hiddenRef.current = false;
-        dockedRef.current = true;
-      }
-      return revealed;
-    } catch {
-      return false;
-    }
-  }, [noteId]);
-
-  const scheduleAutoHide = useCallback(() => {
-    if (!edgeDockEnabled || hiddenRef.current || !dockedRef.current) return;
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = setTimeout(() => {
-      moveNoteToEdge(true);
-    }, EDGE_AUTO_HIDE_DELAY_MS);
-  }, [edgeDockEnabled, moveNoteToEdge]);
-
-  useEffect(() => {
-    const win = getCurrentWindow();
-    const unlistenP = win.onMoved(() => {
-      // Programmatic snap/reveal moves are buffered; only user drags schedule a snap.
-      if (hiddenRef.current) return;
-      if (performance.now() < suppressMovedUntilRef.current) return;
-      if (moveTimerRef.current) clearTimeout(moveTimerRef.current);
-      moveTimerRef.current = setTimeout(() => {
-        moveNoteToEdge(false);
-      }, EDGE_SNAP_DEBOUNCE_MS);
-    });
-    return () => {
-      unlistenP.then((unlisten) => unlisten()).catch(() => {});
-      if (moveTimerRef.current) clearTimeout(moveTimerRef.current);
-      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    };
-  }, [moveNoteToEdge]);
-
-  // 输入期间被跳过的那次隐藏，在焦点真正离开后补上（鼠标已不在窗口内时）。
-  useEffect(() => {
-    const win = getCurrentWindow();
-    const unlistenP = win.onFocusChanged(({ payload: focused }) => {
-      if (!focused && !mouseInsideRef.current) {
-        scheduleAutoHide();
-      }
-    });
-    return () => {
-      unlistenP.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, [scheduleAutoHide]);
-
-  const handleMouseEnter = useCallback(() => {
-    mouseInsideRef.current = true;
-    if (hideTimerRef.current) {
-      clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = null;
-    }
-    if (hiddenRef.current) {
-      revealDockedNote();
-    }
-  }, [revealDockedNote]);
-
-  const handleMouseLeave = useCallback(() => {
-    mouseInsideRef.current = false;
-    scheduleAutoHide();
-  }, [scheduleAutoHide]);
-
   const handleStartDrag = useCallback(async (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    // Grabbing a hidden note's edge strip reveals it first, so the drag starts
-    // from the full window instead of fighting the reveal animation.
-    if (hiddenRef.current) {
-      hiddenRef.current = false;
-      suppressMovedUntilRef.current = performance.now() + EDGE_MOVE_BUFFER_MS;
-      try {
-        await invoke<boolean>('reveal_docked_note', { noteId });
-      } catch {
-        // fall through and start dragging anyway
-      }
-    }
-    // With edge docking on, dragging means the user is done typing: drop the caret, or
-    // the note would never tuck itself away.
-    if (
-      edgeDockEnabled &&
-      document.activeElement instanceof HTMLElement &&
-      document.activeElement.closest('.cm-editor')
-    ) {
-      document.activeElement.blur();
-    }
     setIsDragging(true);
     try {
       const win = getCurrentWindow();
@@ -317,22 +118,11 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     } finally {
       setIsDragging(false);
     }
-  }, [noteId, edgeDockEnabled]);
+  }, []);
 
   const handleClose = useCallback(async () => {
     await closeNote();
   }, [closeNote]);
-
-  // Notes have no taskbar button, so "minimize" hides the note; clicking the tray / menu
-  // bar icon brings it back (src-tauri/src/hidden.rs).
-  const handleMinimize = useCallback(async () => {
-    try {
-      await save();
-      await invoke('hide_note', { id: noteId });
-    } catch (err) {
-      console.warn('Hide failed:', err);
-    }
-  }, [save, noteId]);
 
   const onTop = note?.always_on_top !== false;
   const handleToggleOnTop = useCallback(() => {
@@ -343,7 +133,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     try {
       await invoke('open_notes_list');
     } catch (error) {
-      console.error('[Pin Notes] Failed to open notes list:', error);
+      console.error('[Stickroom] Failed to open notes list:', error);
     }
   }, []);
 
@@ -381,11 +171,8 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
       handleClose();
       return;
     }
-    // Ctrl/Cmd+S: Save as…   Ctrl/Cmd + / −: text size
-    if (e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      setShowMore((v) => !v);
-    } else if (e.key === '=' || e.key === '+') {
+    // Ctrl + / −: text size
+    if (e.key === '=' || e.key === '+') {
       e.preventDefault();
       handleIncreaseFont();
     } else if (e.key === '-' || e.key === '_') {
@@ -431,11 +218,11 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     try {
       await invoke('set_note_reminder', { id: note.id, at });
       useNoteStore.setState((s) => (s.note ? { note: { ...s.note, reminder_at: at, reminder_ringing: false } } : {}));
-      if (toast) flash(at ? t('remind.setFor', { when: formatReminder(at, new Date(), lang, reminderWords) }) : t('remind.cleared'));
+      if (toast) flash(at ? t('remind.setFor', { when: formatReminder(at, new Date(), reminderWords) }) : t('remind.cleared'));
     } catch (err) {
-      console.error('[Pin Notes] Could not set the reminder:', err);
+      console.error('[Stickroom] Could not set the reminder:', err);
     }
-  }, [note, flash, t, lang, reminderWords]);
+  }, [note, flash, t, reminderWords]);
   const dismissReminder = useCallback(async () => {
     if (!note) return;
     useNoteStore.setState((s) => (s.note ? { note: { ...s.note, reminder_ringing: false } } : {}));
@@ -450,20 +237,8 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     };
   }, []);
 
-  const handleSave = useCallback(async (format: ExportFormat) => {
-    setShowMore(false);
-    if (!note) return;
-    try {
-      const name = await saveNoteAs(note.content, format, note.color);
-      if (name) flash(t('more.saved', { name }));
-    } catch (err) {
-      console.error('[Pin Notes] Save as failed:', err);
-      flash(t('more.saveFailed'));
-    }
-  }, [note, flash, t]);
-
   // ---- Title bar that fits any width ----
-  // Each button is 24px + 4px gap; the bar has 6px padding each side. ⋯, hide and close
+  // Each button is 24px + 4px gap; the bar has 6px padding each side. ⋯ and close
   // always stay; the rest are kept in this order of importance and the others move into ⋯.
   const [barWidth, setBarWidth] = useState(() => window.innerWidth);
   const menuGrowRef = useRef<{ w: number; h: number; x: number; y: number; moved: boolean } | null>(null);
@@ -478,7 +253,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
   if (canPreview) present.add('preview');
   if (reminderAt) present.add('bell');
   const KEEP_ORDER: TbKey[] = ['pin', 'find', 'list', 'color', 'bell', 'font', 'preview'];
-  const slots = Math.max(0, Math.floor((barWidth - 12 - 8 + 4) / 28) - 3);
+  const slots = Math.max(0, Math.floor((barWidth - 12 - 8 + 4) / 28) - 2);
   const shown = new Set(KEEP_ORDER.filter((k) => present.has(k)).slice(0, slots));
   // The bell is only an indicator; the ⋯ menu shows the reminder anyway.
   const overflow = (['list', 'color', 'font', 'preview', 'find', 'pin'] as TbKey[]).filter((k) => present.has(k) && !shown.has(k));
@@ -537,7 +312,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
         );
       case 'bell':
         return (
-          <button key={k} className="titlebar-btn reminder-btn" onClick={act(() => setShowMore(true))} title={reminderAt ? t('remind.badge', { when: formatReminder(reminderAt, new Date(), lang, reminderWords) }) : ''}>
+          <button key={k} className="titlebar-btn reminder-btn" onClick={act(() => setShowMore(true))} title={reminderAt ? t('remind.badge', { when: formatReminder(reminderAt, new Date(), reminderWords) }) : ''}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
               <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" fill="none" />
@@ -546,7 +321,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
         );
       case 'find':
         return (
-          <button key={k} className="titlebar-btn find-btn" onClick={act(() => window.dispatchEvent(new Event('pinnotes:find')))} title={`${t('note.find')} (${/Mac/.test(navigator.platform) ? '⌘F' : 'Ctrl+F'})`}>
+          <button key={k} className="titlebar-btn find-btn" onClick={act(() => window.dispatchEvent(new Event('stickroom:find')))} title={`${t('note.find')} (${/Mac/.test(navigator.platform) ? '⌘F' : 'Ctrl+F'})`}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" />
@@ -602,13 +377,12 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
         const y = Math.min(pos.y / factor, bottom - h);
         const x = Math.min(pos.x / factor, right - w);
         if (y !== pos.y / factor || x !== pos.x / factor) {
-          suppressMovedUntilRef.current = performance.now() + 1500;
           menuGrowRef.current.moved = true;
           await win.setPosition(new LogicalPosition(Math.max(area.position.x / factor, x), Math.max(area.position.y / factor, y)));
         }
       }
     } catch (err) {
-      console.warn('[Pin Notes] Could not make room for the menu:', err);
+      console.warn('[Stickroom] Could not make room for the menu:', err);
     }
   }, []);
   useEffect(() => {
@@ -620,7 +394,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
     const win = getCurrentWindow();
     win.setSize(new LogicalSize(g.w, g.h)).catch(() => {});
     if (g.moved) {
-      suppressMovedUntilRef.current = performance.now() + 1500;
       win.setPosition(new LogicalPosition(g.x, g.y)).catch(() => {});
     }
   }, [showMore]);
@@ -648,7 +421,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
       <div className="note-window error" data-tauri-drag-region>
         <p>{t('note.notFound')}</p>
         <button type="button" className="note-error-btn" onClick={() => getCurrentWindow().close()}>
-          {t('update.close')}
+          {t('notesList.close')}
         </button>
       </div>
     );
@@ -663,8 +436,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
           '--note-font': currentFont,
         } as React.CSSProperties}
         onKeyDown={handleKeyDown}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
         tabIndex={-1}
       >
         <div
@@ -674,7 +445,7 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
           style={{ backgroundColor: titlebarColor }}
         >
           {/* LEFT: all notes, color, font, preview. RIGHT: reminder bell, find, keep on
-              top, ⋯, hide, close. Buttons that don't fit a narrow note move into ⋯. */}
+              top, ⋯, close. Buttons that don't fit a narrow note move into ⋯. */}
           <div className="titlebar-left">
             {LEFT_BUTTONS.filter((k) => shown.has(k)).map((k) => tbButton(k, false))}
             <Presence show={showColorPicker}>
@@ -711,7 +482,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
                   fontSize={fontSize}
                   reminderAt={reminderAt}
                   extraButtons={overflow.length ? overflow.map((k) => tbButton(k, true)) : null}
-                  onSave={handleSave}
                   onRemind={(at) => setReminder(at)}
                   onSmaller={handleDecreaseFont}
                   onLarger={handleIncreaseFont}
@@ -719,19 +489,6 @@ export function NoteWindow({ noteId }: NoteWindowProps) {
                 />
               </Presence>
             </div>
-            <button
-              className="titlebar-btn minimize-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleMinimize();
-              }}
-              title={t('note.hide')}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
-
             <button
               className="titlebar-btn close-btn"
               onClick={handleClose}

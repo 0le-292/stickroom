@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../store/i18n';
-import type { ExportFormat } from '../editor/exportNote';
 import { formatReminder, fromLocalInput, reminderPresets, toLocalInput } from '../editor/reminders';
 
 interface MoreMenuProps {
@@ -8,7 +7,6 @@ interface MoreMenuProps {
   reminderAt: number | null;
   /** Title-bar buttons that didn't fit a narrow note, shown as a row of icons. */
   extraButtons?: ReactNode;
-  onSave: (format: ExportFormat) => void;
   onRemind: (at: number | null) => void;
   onSmaller: () => void;
   onLarger: () => void;
@@ -25,30 +23,9 @@ function BellIcon() {
   );
 }
 
-type LabelKey = 'more.pdf' | 'more.docx' | 'more.html' | 'more.md' | 'more.txt';
-
-// One line per format: icon, name, extension. Colors follow the usual file-type colors.
-const FORMATS: { format: ExportFormat; labelKey: LabelKey; color: string }[] = [
-  { format: 'pdf', labelKey: 'more.pdf', color: '#e5534b' },
-  { format: 'docx', labelKey: 'more.docx', color: '#3b78e7' },
-  { format: 'html', labelKey: 'more.html', color: '#f08c2e' },
-  { format: 'md', labelKey: 'more.md', color: '#8a63d2' },
-  { format: 'txt', labelKey: 'more.txt', color: '#8d8a84' },
-];
-
-function FileIcon({ color }: { color: string }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" fill={`${color}1f`} />
-      <path d="M14 3v5h5" />
-      <path d="M9 13h6M9 17h4" />
-    </svg>
-  );
-}
-
-/** The ⋯ menu: Save as (PDF, Word, web page, Markdown, plain text), Remind me, text size. */
-export function MoreMenu({ fontSize, reminderAt, extraButtons, onSave, onRemind, onSmaller, onLarger, onLayout }: MoreMenuProps) {
-  const { t, lang } = useI18n();
+/** The ⋯ menu: Remind me, text size. */
+export function MoreMenu({ fontSize, reminderAt, extraButtons, onRemind, onSmaller, onLarger, onLayout }: MoreMenuProps) {
+  const { t } = useI18n();
   const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const now = new Date();
   const [page, setPage] = useState<'main' | 'remind'>('main');
@@ -94,7 +71,7 @@ export function MoreMenu({ fontSize, reminderAt, extraButtons, onSave, onRemind,
           {reminderAt && (
             <div className="more-menu-reminder">
               <BellIcon />
-              <span className="more-menu-title">{formatReminder(reminderAt, now, lang, words)}</span>
+              <span className="more-menu-title">{formatReminder(reminderAt, now, words)}</span>
               <button type="button" className="more-menu-link" onClick={() => onRemind(null)}>
                 {t('remind.remove')}
               </button>
@@ -104,7 +81,7 @@ export function MoreMenu({ fontSize, reminderAt, extraButtons, onSave, onRemind,
             <button key={key} type="button" role="menuitem" className="more-menu-item" onClick={() => onRemind(at)}>
               <BellIcon />
               <span className="more-menu-title">{t(`remind.${key}`)}</span>
-              <span className="more-menu-ext">{formatReminder(at, now, lang, words).replace(`${words.today} `, '').replace(`${words.tomorrow} `, '')}</span>
+              <span className="more-menu-ext">{formatReminder(at, now, words).replace(`${words.today} `, '').replace(`${words.tomorrow} `, '')}</span>
             </button>
           ))}
           {picking ? (
@@ -147,20 +124,11 @@ export function MoreMenu({ fontSize, reminderAt, extraButtons, onSave, onRemind,
               <div className="more-menu-divider" />
             </>
           )}
-          <div className="more-menu-label">{t('more.saveAs')}</div>
-          {FORMATS.map(({ format, labelKey, color }) => (
-            <button key={format} type="button" role="menuitem" className="more-menu-item" onClick={() => onSave(format)}>
-              <FileIcon color={color} />
-              <span className="more-menu-title">{t(labelKey)}</span>
-              <span className="more-menu-ext">.{format}</span>
-            </button>
-          ))}
-          <div className="more-menu-divider" />
           <button type="button" role="menuitem" className="more-menu-item" onClick={() => setPage('remind')}>
             <BellIcon />
             <span className="more-menu-title">{t('remind.title')}</span>
             <span className="more-menu-ext">
-              {reminderAt ? formatReminder(reminderAt, now, lang, words) : '›'}
+              {reminderAt ? formatReminder(reminderAt, now, words) : '›'}
             </span>
           </button>
           <div className="more-menu-divider" />

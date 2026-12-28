@@ -1,21 +1,13 @@
 mod clipboard;
 mod commands;
-mod copies;
 #[cfg(all(windows, feature = "docked-probe"))]
 mod docked;
 #[cfg(all(windows, feature = "docked-probe"))]
 pub mod docked_probe;
-mod edge_dock;
-mod hidden;
 mod hide_all;
-mod import;
-mod pdf;
 mod reminders;
-mod i18n;
 mod settings;
 mod storage;
-mod spaces;
-mod sync;
 mod tray;
 mod window;
 
@@ -29,7 +21,7 @@ use tauri_plugin_autostart::MacosLauncher;
 pub fn run() {
     tauri::Builder::default()
         // Single-instance MUST be the first plugin registered. It guarantees that
-        // launching Pin Notes again (shortcut, autostart, updater relaunch) routes
+        // launching Stickroom again (shortcut, autostart) routes
         // back to the already-running process instead of spawning a second one —
         // which is what was stacking up duplicate icons in the system tray.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -39,22 +31,13 @@ pub fn run() {
                 eprintln!("Failed to focus notes list on second launch: {}", e);
             }
         }))
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None::<Vec<&str>>))
-        .manage(pdf::PrintPages::default())
-        .register_uri_scheme_protocol(pdf::SCHEME, pdf::serve)
         .manage(NotesStorage::new())
         .manage(SettingsStore::new())
-        .manage(copies::Copies::new())
-        .manage(edge_dock::DockedHidden::default())
-        .manage(hidden::HiddenNotes::default())
-        .manage(hide_all::HiddenByShortcut::default())
+        .manage(hide_all::HiddenAll::default())
         .manage(clipboard::LastCopy::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
-            set_language,
             create_note,
             update_note,
             delete_note,
@@ -64,33 +47,17 @@ pub fn run() {
             get_all_notes,
             get_note,
             close_note,
-            toggle_pin_note,
             set_note_on_top,
             show_all_notes,
             reveal_note,
-            set_obsidian_vault,
-            disconnect_obsidian,
-            backup_status,
-            check_backup_folder,
-            copies::next_copy,
-            backup_folder_ok,
-            sync_obsidian_now,
-            get_vault_templates,
             save_image,
             get_data_dir,
             read_image,
-            export_note,
-            export_file,
-            export_pdf,
-            import_file,
             set_note_content,
-            hidden::hide_note,
             clipboard::copy_note,
             clipboard::last_copy,
             reminders::set_note_reminder,
             reminders::dismiss_reminder,
-            edge_dock::snap_note_to_edge,
-            edge_dock::reveal_docked_note,
         ])
         .setup(|app| {
             // Pasted images are shown straight from the images folder.
@@ -101,7 +68,7 @@ pub fn run() {
                 // tidy pictures that were removed from their notes in earlier sessions
                 storage.remove_orphan_images(std::time::Duration::from_secs(3600));
                 if let Err(e) = app.asset_protocol_scope().allow_directory(&images, true) {
-                    eprintln!("[Pin Notes] Could not allow the images folder: {}", e);
+                    eprintln!("[Stickroom] Could not allow the images folder: {}", e);
                 }
             }
 
@@ -140,8 +107,7 @@ pub fn run() {
             }
 
             // Background writer: edits only touch memory; this saves them (atomically) a
-            // few hundred ms later, mirrors changed notes to Obsidian, and tells the notes
-            // list to refresh. Typing never waits on the disk.
+            // few hundred ms later and tells the notes list to refresh. Typing never waits on the disk.
             {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || loop {
@@ -150,21 +116,11 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_millis(400));
                     match storage.flush() {
                         Ok(true) => {
-                            let ids = storage.take_changed_ids();
-                            if let Some(vault) = handle.state::<SettingsStore>().sync_folder() {
-                                let vault = vault.as_path();
-                                for id in &ids {
-                                    if let Ok(Some(note)) = storage.get_note(id) {
-                                        let _ = sync::write_note_file(vault, &note);
-                                        sync::copy_images(&note.content, &storage.images_dir(), &vault.join("images"));
-                                    }
-                                }
-                            }
                             let _ = handle.emit_to("notes-list", "notes-changed", ());
                         }
                         Ok(false) => {}
                         Err(e) => {
-                            eprintln!("[Pin Notes] Saving notes failed (will retry): {}", e);
+                            eprintln!("[Stickroom] Saving notes failed (will retry): {}", e);
                             std::thread::sleep(std::time::Duration::from_secs(2));
                         }
                     }
@@ -178,25 +134,6 @@ pub fn run() {
                 std::thread::spawn(move || loop {
                     std::thread::sleep(std::time::Duration::from_secs(10));
                     reminders::fire_due(&handle);
-                });
-            }
-
-            // Background Obsidian sync: every few seconds reconcile storage with the
-            // connected vault (no-op when no vault is configured). This is what pulls
-            // edits made inside Obsidian back into Pin Notes.
-            {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || loop {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    let settings = handle.state::<SettingsStore>();
-                    copies::tick(&handle);
-                    if let Some(vault) = settings.sync_folder() {
-                        let storage = handle.state::<NotesStorage>();
-                        if sync::sync_once(&storage, &vault) {
-                            // Open notes pick up the new text (NoteWindow.tsx).
-                            let _ = handle.emit("notes-pulled", ());
-                        }
-                    }
                 });
             }
 
@@ -218,26 +155,17 @@ pub fn run() {
         .run(|app_handle, event| match event {
             tauri::RunEvent::ExitRequested { code, api, .. } => {
                 // Keep the app alive in the tray ONLY when it's the windows closing
-                // (code == None) — so global shortcuts keep working. An explicit Quit
+                // (code == None) so the tray icon keeps working. An explicit Quit
                 // from the tray calls `app.exit(0)`, which sets code == Some(0); in that
                 // case we must let the app actually exit.
                 if code.is_none() {
                     api.prevent_exit();
                 }
             }
-            // Click on the Dock icon: same as the menu bar icon.
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { has_visible_windows, .. } => {
-                if !has_visible_windows || hidden::any(app_handle) {
-                    if let Err(e) = hidden::bring_back(app_handle) {
-                        eprintln!("Failed to bring a note back: {}", e);
-                    }
-                }
-            }
             // Last chance to write anything typed in the final few hundred ms.
             tauri::RunEvent::Exit => {
                 if let Err(e) = app_handle.state::<NotesStorage>().flush() {
-                    eprintln!("[Pin Notes] Final save failed: {}", e);
+                    eprintln!("[Stickroom] Final save failed: {}", e);
                 }
             }
             _ => {}

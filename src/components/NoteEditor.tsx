@@ -61,7 +61,7 @@ export function NoteEditor({
   const viewRef = useRef<EditorView | null>(null);
   const modeRef = useRef(new Compartment());
   const placeholderRef = useRef(new Compartment());
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   // The latest text we emitted, so our own echo back through props isn't re-applied.
   const emitted = useRef(content);
   const onChangeRef = useRef(onContentChange);
@@ -153,7 +153,7 @@ export function NoteEditor({
         selectAll(view);
       }
     };
-    window.addEventListener('pinnotes:find', onFind);
+    window.addEventListener('stickroom:find', onFind);
     window.addEventListener('keydown', onKey);
 
     // Open with the caret at the end, ready to keep writing.
@@ -161,7 +161,7 @@ export function NoteEditor({
     view.focus();
 
     return () => {
-      window.removeEventListener('pinnotes:find', onFind);
+      window.removeEventListener('stickroom:find', onFind);
       window.removeEventListener('keydown', onKey);
       view.destroy();
       viewRef.current = null;
@@ -191,13 +191,6 @@ export function NoteEditor({
     });
     if (previewMode) setAnchor(null);
   }, [previewMode]);
-
-  // Follow the UI language.
-  useEffect(() => {
-    viewRef.current?.dispatch({
-      effects: placeholderRef.current.reconfigure(placeholder(t('editor.placeholder'))),
-    });
-  }, [lang, t]);
 
   // Re-measure after font changes so the caret and wrapping stay in sync.
   useEffect(() => {

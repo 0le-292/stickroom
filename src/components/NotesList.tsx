@@ -1,11 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { noteListTitle, openFileAsNote, renameNote } from '../editor/importNote';
-import { formatReminder, shortReminder } from '../editor/reminders';
+import { noteListTitle, renameNote } from '../editor/title';
+import { formatReminder, shortDate, shortReminder } from '../editor/reminders';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Note, NoteTemplate, NOTE_TEMPLATES, applyTemplatePlaceholders } from '../types';
-import { Backup } from './Backup';
+import { Note, NOTE_TEMPLATES, applyTemplatePlaceholders } from '../types';
 import { ListLoader } from './Loader';
 import { Presence } from './Presence';
 import { useTheme, toggleTheme } from '../store/theme';
@@ -17,13 +16,9 @@ export function NotesList() {
   const notes = useMemo(() => loaded ?? [], [loaded]);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  const [vaultPath, setVaultPath] = useState<string | null>(null);
   const [showNewMenu, setShowNewMenu] = useState(false);
-  const [vaultTemplates, setVaultTemplates] = useState<NoteTemplate[]>([]);
   const theme = useTheme();
-  const { t, lang } = useI18n();
-
-  const [showBackup, setShowBackup] = useState(false);
+  const { t } = useI18n();
 
   const toastTimer = useRef(0);
   const showToast = useCallback((text: string, undo?: () => void) => {
@@ -39,17 +34,12 @@ export function NotesList() {
     document.body.style.background = bg;
   }, [theme]);
 
-  // Keep the OS window title in the active language.
-  useEffect(() => {
-    getCurrentWindow().setTitle(t('app.listTitle')).catch(() => {});
-  }, [lang, t]);
-
   const loadNotes = useCallback(async () => {
     try {
       const allNotes = await invoke<Note[]>('get_all_notes');
       setLoaded(allNotes);
     } catch (error) {
-      console.error('[Pin Notes] Failed to load notes:', error);
+      console.error('[Stickroom] Failed to load notes:', error);
     }
   }, []);
 
@@ -82,7 +72,7 @@ export function NotesList() {
     };
   }, [loadNotes]);
 
-  // Filter by search, then sort: pinned first, then by updated_at
+  // Filter by search, then sort: last changed first
   const filteredNotes = useMemo(() => {
     let result = notes;
 
@@ -97,10 +87,7 @@ export function NotesList() {
       });
     }
 
-    result = [...result].sort((a, b) => {
-      if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
-      return b.updated_at - a.updated_at;
-    });
+    result = [...result].sort((a, b) => b.updated_at - a.updated_at);
 
     return result;
   }, [notes, search]);
@@ -113,20 +100,7 @@ export function NotesList() {
       const win = getCurrentWindow();
       await win.minimize();
     } catch (error) {
-      console.error('[Pin Notes] Failed to create note:', error);
-    }
-  };
-
-  const toggleNewMenu = async () => {
-    const next = !showNewMenu;
-    setShowNewMenu(next);
-    if (next) {
-      // Refresh templates from the connected vault's Templates/ folder each time
-      try {
-        setVaultTemplates(await invoke<NoteTemplate[]>('get_vault_templates'));
-      } catch {
-        setVaultTemplates([]);
-      }
+      console.error('[Stickroom] Failed to create note:', error);
     }
   };
 
@@ -149,7 +123,7 @@ export function NotesList() {
     try {
       await invoke('open_note', { id });
     } catch (error) {
-      console.error('[Pin Notes] Failed to open note:', error);
+      console.error('[Stickroom] Failed to open note:', error);
     }
   };
 
@@ -160,10 +134,10 @@ export function NotesList() {
       showToast(t('notesList.deleted'), () => {
         invoke('restore_note', { id })
           .then(loadNotes)
-          .catch((err) => console.error('[Pin Notes] Undo failed:', err));
+          .catch((err) => console.error('[Stickroom] Undo failed:', err));
       });
     } catch (error) {
-      console.error('[Pin Notes] Failed to delete note:', error);
+      console.error('[Stickroom] Failed to delete note:', error);
     }
   };
 
@@ -192,37 +166,16 @@ export function NotesList() {
       await invoke('set_note_content', { id, content });
       loadNotes();
     } catch (error) {
-      console.error('[Pin Notes] Failed to rename note:', error);
+      console.error('[Stickroom] Failed to rename note:', error);
     }
   };
-
-  // Open a saved file (.pdf, .docx, .html, .md, .txt) as a new note.
-  const handleOpenFile = async () => {
-    try {
-      if (await openFileAsNote()) loadNotes();
-    } catch (error) {
-      console.error('[Pin Notes] Failed to open file:', error);
-      showToast(typeof error === 'string' ? error : t('notesList.openFailed'));
-    }
-  };
-
-  const handleTogglePin = async (id: string) => {
-    try {
-      await invoke('toggle_pin_note', { id });
-      loadNotes();
-    } catch (error) {
-      console.error('[Pin Notes] Failed to toggle pin:', error);
-    }
-  };
-
-  const closeBackup = useCallback(() => setShowBackup(false), []);
 
   const handleMinimize = async () => {
     try {
       const win = getCurrentWindow();
       await win.minimize();
     } catch (error) {
-      console.error('[Pin Notes] Failed to minimize:', error);
+      console.error('[Stickroom] Failed to minimize:', error);
     }
   };
 
@@ -231,7 +184,7 @@ export function NotesList() {
       const win = getCurrentWindow();
       await win.close();
     } catch (error) {
-      console.error('[Pin Notes] Failed to close:', error);
+      console.error('[Stickroom] Failed to close:', error);
     }
   };
 
@@ -258,7 +211,7 @@ export function NotesList() {
     if (mins < 60) return t('notesList.minutesAgo', { count: mins });
     if (hours < 24) return t('notesList.hoursAgo', { count: hours });
     if (days < 7) return t('notesList.daysAgo', { count: days });
-    return date.toLocaleDateString();
+    return shortDate(date, now);
   };
 
   const getPreview = (content: string) => {
@@ -303,34 +256,12 @@ export function NotesList() {
               </svg>
             )}
           </button>
-          <button
-            className="notes-list-theme-btn open-file-btn"
-            onClick={handleOpenFile}
-            title={t('notesList.openFile')}
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1" />
-              <path d="M3 7v11a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.94-1.5l1.5-6A1.5 1.5 0 0 0 19.5 11H7.4a2 2 0 0 0-1.94 1.5L3 20" />
-            </svg>
-          </button>
-          <Backup
-            path={vaultPath}
-            open={showBackup}
-            onOpen={() => setShowBackup(true)}
-            onClose={closeBackup}
-            onChanged={(path, message) => {
-              setVaultPath(path);
-              if (!message) return;
-              loadNotes();
-              showToast(message);
-            }}
-          />
           <div className="new-note-wrap">
             <button
               className="notes-list-add-btn"
               onClick={(e) => {
                 e.stopPropagation();
-                toggleNewMenu();
+                setShowNewMenu((v) => !v);
               }}
               title={t('notesList.newNoteTitle')}
             >
@@ -349,37 +280,11 @@ export function NotesList() {
                     <button
                       key={tpl.nameKey}
                       className="new-note-item"
-                      onClick={() => handleCreate(applyTemplatePlaceholders(tpl.content[lang]))}
+                      onClick={() => handleCreate(applyTemplatePlaceholders(tpl.content))}
                     >
                       <span className="new-note-item-icon">▤</span> {t(tpl.nameKey)}
                     </button>
                   ))}
-                  <div className="new-note-divider">{t('notesList.fromVault')}</div>
-                  {vaultTemplates.length > 0 ? (
-                    vaultTemplates.map((t) => (
-                      <button
-                        key={`v-${t.name}`}
-                        className="new-note-item"
-                        onClick={() => handleCreate(applyTemplatePlaceholders(t.content))}
-                      >
-                        <span className="new-note-item-icon">◆</span> {t.name}
-                      </button>
-                    ))
-                  ) : vaultPath ? (
-                    <div className="new-note-hint">
-                      {t('notesList.vaultHintStart')}<b>.md</b>{t('notesList.vaultHintMiddle')}<b>Templates</b>{t('notesList.vaultHintEnd')}
-                    </div>
-                  ) : (
-                    <button
-                      className="new-note-hint new-note-hint-btn"
-                      onClick={() => {
-                        setShowNewMenu(false);
-                        setShowBackup(true);
-                      }}
-                    >
-                      {t('notesList.connectVaultCta')}
-                    </button>
-                  )}
                 </div>
             </Presence>
           </div>
@@ -470,7 +375,7 @@ export function NotesList() {
             filteredNotes.map((note) => (
               <div
                 key={note.id}
-                className={`notes-list-item ${note.is_pinned ? 'pinned' : ''}`}
+                className="notes-list-item"
                 style={{
                   '--item-glow': `linear-gradient(90deg, ${note.color}, transparent)`,
                   '--item-color': note.color,
@@ -484,19 +389,6 @@ export function NotesList() {
                   }
                 }}
               >
-                <button
-                  className={`notes-list-item-pin ${note.is_pinned ? 'pinned' : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleTogglePin(note.id);
-                  }}
-                  title={note.is_pinned ? t('notesList.unpin') : t('notesList.pin')}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill={note.is_pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 17v5" />
-                    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1h.5a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5h-9a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5H8a1 1 0 0 1 1 1z" />
-                  </svg>
-                </button>
                 <div className="notes-list-item-body">
                   {renamingId === note.id ? (
                     <input
@@ -521,17 +413,16 @@ export function NotesList() {
                     </div>
                   )}
                   <div className="notes-list-item-date">
-                    {note.is_pinned && <span className="notes-list-pin-label">{t('notesList.pinned')}</span>}
                     {note.reminder_at ? (
                       <span
                         className="notes-list-reminder"
-                        title={t('remind.badge', { when: formatReminder(note.reminder_at, new Date(), lang, { today: t('remind.today'), tomorrow: t('remind.tomorrowShort') }) })}
+                        title={t('remind.badge', { when: formatReminder(note.reminder_at, new Date(), { today: t('remind.today'), tomorrow: t('remind.tomorrowShort') }) })}
                       >
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                           <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" fill="none" stroke="currentColor" strokeWidth="2.4" />
                         </svg>
-                        {shortReminder(note.reminder_at, new Date(), lang)}
+                        {shortReminder(note.reminder_at, new Date())}
                       </span>
                     ) : null}
                     {formatDate(note.updated_at)}

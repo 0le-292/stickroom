@@ -1,6 +1,6 @@
 //! Copying from a note. Other apps get the pictures themselves (never their file names):
 //! rich text and a web version with the pictures inside, or the picture files when only
-//! pictures were copied. Pin Notes remembers the exact note text so pasting into another
+//! pictures were copied. Stickroom remembers the exact note text so pasting into another
 //! note keeps checkboxes, highlight colours and pictures.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ pub struct Copied {
     pub note: String,
 }
 
-/// The last copy made in Pin Notes and the clipboard's change counter right after it.
+/// The last copy made in Stickroom and the clipboard's change counter right after it.
 #[derive(Default)]
 pub struct LastCopy(Mutex<Option<(Copied, i64)>>);
 
@@ -51,7 +51,7 @@ pub async fn copy_note(app: AppHandle, plain: String, html: String, note: String
     Ok(())
 }
 
-/// The last copy made in Pin Notes, if it is still what's on the clipboard.
+/// The last copy made in Stickroom, if it is still what's on the clipboard.
 #[tauri::command]
 pub async fn last_copy(last: State<'_, LastCopy>) -> Result<Option<Copied>, String> {
     let last = last.0.lock().map_err(|e| e.to_string())?;
@@ -85,7 +85,7 @@ fn fill_pictures(html: &str, get: impl Fn(&str) -> Option<String>) -> String {
 /// Copies with friendly names ("Picture 1.png"), because the app they are pasted into
 /// may show the file name.
 fn name_pictures(files: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    let dir = std::env::temp_dir().join(format!("pin-notes-clipboard-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("stickroom-clipboard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -108,93 +108,6 @@ fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Send + 's
     rx.recv().map_err(|e| e.to_string())
 }
 
-#[cfg(target_os = "macos")]
-mod platform {
-    use super::*;
-    use objc2::rc::Retained;
-    use objc2::runtime::ProtocolObject;
-    use objc2::AllocAnyThread;
-    use objc2_app_kit::{
-        NSAttributedStringAppKitDocumentFormats, NSPasteboard, NSPasteboardItem,
-        NSPasteboardTypeFileURL, NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardWriting,
-    };
-    use objc2_foundation::{NSArray, NSAttributedString, NSData, NSDictionary, NSRange, NSString};
-
-    pub fn change_count() -> i64 {
-        NSPasteboard::generalPasteboard().changeCount() as i64
-    }
-
-    fn write(board: &NSPasteboard, items: Vec<Retained<NSPasteboardItem>>) -> Result<i64, String> {
-        let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> =
-            items.into_iter().map(ProtocolObject::from_retained).collect();
-        board.clearContents();
-        if board.writeObjects(&NSArray::from_retained_slice(&items)) {
-            Ok(board.changeCount() as i64)
-        } else {
-            Err("The clipboard could not be changed".into())
-        }
-    }
-
-    pub fn put_rich(plain: &str, web: &str, local: &str) -> Result<i64, String> {
-        put_rich_on(&NSPasteboard::generalPasteboard(), plain, web, local)
-    }
-
-    pub fn put_pictures(files: &[PathBuf], web: &str) -> Result<i64, String> {
-        put_pictures_on(&NSPasteboard::generalPasteboard(), files, web)
-    }
-
-    /// Text with pictures: a web version (browsers, mail, Google Docs, Word) and Apple
-    /// rich text with the pictures attached (Notes, Pages, TextEdit).
-    pub fn put_rich_on(board: &NSPasteboard, plain: &str, web: &str, local: &str) -> Result<i64, String> {
-        let item = NSPasteboardItem::new();
-        unsafe {
-            item.setString_forType(&NSString::from_str(web), NSPasteboardTypeHTML);
-            if let Some(rich) = rich_text(local) {
-                item.setData_forType(&rich, &NSString::from_str("com.apple.flat-rtfd"));
-            }
-            item.setString_forType(&NSString::from_str(plain), NSPasteboardTypeString);
-        }
-        write(board, vec![item])
-    }
-
-    /// Only pictures: one file each, so chats, mail and Finder take them all.
-    pub fn put_pictures_on(board: &NSPasteboard, files: &[PathBuf], web: &str) -> Result<i64, String> {
-        let mut items = Vec::new();
-        for (i, file) in files.iter().enumerate() {
-            let url = tauri::Url::from_file_path(file).map_err(|_| "Bad picture path")?;
-            let item = NSPasteboardItem::new();
-            unsafe {
-                item.setString_forType(&NSString::from_str(url.as_str()), NSPasteboardTypeFileURL);
-                if i == 0 {
-                    item.setString_forType(&NSString::from_str(web), NSPasteboardTypeHTML);
-                }
-                if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
-                    if let Ok(bytes) = std::fs::read(file) {
-                        item.setData_forType(&NSData::with_bytes(&bytes), NSPasteboardTypePNG);
-                    }
-                }
-            }
-            items.push(item);
-        }
-        write(board, items)
-    }
-
-    fn rich_text(html: &str) -> Option<Retained<NSData>> {
-        let data = NSData::with_bytes(html.as_bytes());
-        let text = unsafe {
-            NSAttributedString::initWithHTML_options_documentAttributes(
-                NSAttributedString::alloc(),
-                &data,
-                &NSDictionary::new(),
-                None,
-            )
-        }?;
-        let all = NSRange::new(0, text.length());
-        unsafe { text.RTFDFromRange_documentAttributes(all, &NSDictionary::new()) }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
 mod platform {
     use super::*;
 
@@ -225,7 +138,7 @@ pub fn tidy() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
     for e in entries.flatten() {
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-        if e.file_name().to_string_lossy().starts_with("pin-notes-clipboard-") && old.is_some_and(|a| a.as_secs() > 86_400) {
+        if e.file_name().to_string_lossy().starts_with("stickroom-clipboard-") && old.is_some_and(|a| a.as_secs() > 86_400) {
             let _ = std::fs::remove_dir_all(Path::new(&e.path()));
         }
     }
@@ -240,24 +153,5 @@ mod tests {
         let html = r#"<p>a</p><img src="images/1f2e.png" alt="Image"> <img src="images/gone.png" alt="Image"><img src="https://x.y/z.png" alt="web">"#;
         let out = fill_pictures(html, |p| (p == "images/1f2e.png").then(|| "data:image/png;base64,AA".to_string()));
         assert_eq!(out, r#"<p>a</p><img src="data:image/png;base64,AA" alt="Image"> <img src="https://x.y/z.png" alt="web">"#);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn mac_clipboard_carries_the_pictures() {
-        use objc2_app_kit::NSPasteboard;
-        use objc2_foundation::NSString;
-        let dir = std::env::temp_dir().join(format!("pinnotes-clip-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let png = dir.join("a.png");
-        std::fs::write(&png, include_bytes!("../icons/32x32.png")).unwrap();
-        // A private clipboard, so running the tests never touches the real one.
-        let board = NSPasteboard::pasteboardWithUniqueName();
-        platform::put_pictures_on(&board, &[png.clone(), png], "<img>").unwrap();
-        let items = board.pasteboardItems().unwrap();
-        assert_eq!(items.len(), 2);
-        assert!(items.iter().all(|i| i.stringForType(&NSString::from_str("public.file-url")).is_some()));
-        assert!(items.iter().all(|i| i.stringForType(&NSString::from_str("public.utf8-plain-text")).is_none()));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

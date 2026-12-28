@@ -1,6 +1,4 @@
-use crate::hidden::HiddenNotes;
-use crate::hide_all::HiddenByShortcut;
-use crate::settings::SettingsStore;
+use crate::hide_all::HiddenAll;
 use crate::storage::{Note, NotesStorage};
 use tauri::image::Image;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -26,7 +24,6 @@ fn track_position(window: &WebviewWindow, app: &AppHandle, id: String) {
             if pos.x <= -30000
                 || pos.y <= -30000
                 || win.is_minimized().unwrap_or(false)
-                || crate::edge_dock::is_docked_hidden(&app, &id)
             {
                 return;
             }
@@ -63,73 +60,9 @@ fn ensure_on_screen(window: &WebviewWindow) {
     }
 }
 
-/// Run on the main thread and wait. Only used from command and background threads.
-pub fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
-    #[cfg(target_os = "macos")]
-    if objc2::MainThreadMarker::new().is_none() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let handle = app.clone();
-        app.run_on_main_thread(move || {
-            let _ = tx.send(f(&handle));
-        })
-        .map_err(|e| e.to_string())?;
-        return rx.recv().map_err(|e| e.to_string());
-    }
-    Ok(f(app))
-}
-
-/// macOS starts a separate web engine process (about 40 MB) for every window. Tell
-/// WebKit this window belongs with one that is already open, so they share one process.
-/// Uses a WebKit hook that isn't in the public headers; without it each window simply
-/// gets its own process, as before.
-#[cfg(target_os = "macos")]
-fn share_engine<'a>(
-    app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    use objc2::{msg_send, rc::Retained, runtime::NSObjectProtocol, sel, MainThreadMarker};
-    use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
-
-    if MainThreadMarker::new().is_none() {
-        return builder;
-    }
-    let Some(open) = app.webview_windows().into_values().find(|w| !w.label().starts_with("print-")) else {
-        return builder;
-    };
-    // On the main thread the closure runs right away, so the address is there to read.
-    let config = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let slot = config.clone();
-    let _ = open.with_webview(move |view| unsafe {
-        let Some(mtm) = MainThreadMarker::new() else { return };
-        let config = WKWebViewConfiguration::new(mtm);
-        if config.respondsToSelector(sel!(_setRelatedWebView:)) {
-            let related: &WKWebView = &*(view.inner() as *const WKWebView);
-            let _: () = msg_send![&config, _setRelatedWebView: related];
-            slot.store(Retained::into_raw(config) as usize, std::sync::atomic::Ordering::SeqCst);
-        }
-    });
-    match unsafe { Retained::from_raw(config.load(std::sync::atomic::Ordering::SeqCst) as *mut WKWebViewConfiguration) } {
-        Some(config) => builder.with_webview_configuration(config),
-        None => builder,
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn share_engine<'a>(
-    _app: &AppHandle,
-    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
-) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    builder
-}
-
 /// `focus`: take keyboard focus when shown. True for notes the user just created or
 /// opened; false for notes restored at startup, so typing elsewhere isn't hijacked.
 pub fn create_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), String> {
-    let note = note.clone();
-    on_main(app, move |app| build_note_window(app, &note, focus))?
-}
-
-fn build_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), String> {
     let window_label = note_label(&note.id);
 
     // Check if window already exists
@@ -140,10 +73,8 @@ fn build_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), St
     let query = if focus { "&focus=1" } else { "" };
     let url = WebviewUrl::App(format!("index.html?noteId={}{}", note.id, query).into());
 
-    let settings = app.state::<SettingsStore>();
-    let lang = settings.language();
-    let window = share_engine(app, WebviewWindowBuilder::new(app, &window_label, url))
-        .title(crate::i18n::window_title(&lang, true))
+    let window = WebviewWindowBuilder::new(app, &window_label, url)
+        .title("Sticky")
         .focused(focus)
         .inner_size(note.width as f64, note.height as f64)
         // Keep notes freeform: allow shrinking down to a thin one-line note (titlebar +
@@ -155,9 +86,6 @@ fn build_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), St
         .always_on_top(note.always_on_top)
         // Notes live in the tray, not the taskbar (one button per note was issue #1).
         .skip_taskbar(true)
-        // macOS: a click on a note that isn't focused presses the button right away
-        // instead of only activating the window (which made buttons need two clicks).
-        .accept_first_mouse(true)
         // Let the page get drag and drop itself: picture files dropped on a note become
         // pictures in it (src/editor/images.ts), and dragging text works on Windows too.
         .disable_drag_drop_handler()
@@ -170,7 +98,6 @@ fn build_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), St
         .build()
         .map_err(|e| e.to_string())?;
 
-    crate::spaces::apply(app, &window, note.always_on_top);
     ensure_on_screen(&window);
     track_position(&window, app, note.id.clone());
 
@@ -192,11 +119,20 @@ fn build_note_window(app: &AppHandle, note: &Note, focus: bool) -> Result<(), St
 /// Show a note's window once it is ready, unless the user hid it again meanwhile.
 pub fn reveal(app: &AppHandle, id: &str, focus: bool) {
     let label = note_label(id);
-    if app.state::<HiddenNotes>().contains(id) || app.state::<HiddenByShortcut>().contains(&label) {
+    if app.state::<HiddenAll>().contains(&label) {
         return;
     }
     if let Some(window) = app.get_webview_window(&label) {
-        crate::spaces::show(app, &window, focus);
+        show(&window, focus);
+    }
+}
+
+/// Show a window. With `focus` the cursor goes into it; without, the user keeps typing
+/// where they were.
+pub fn show(window: &WebviewWindow, focus: bool) {
+    let _ = window.show();
+    if focus {
+        let _ = window.set_focus();
     }
 }
 
@@ -214,11 +150,10 @@ fn bring_to_front(window: &WebviewWindow) {
 /// they have no taskbar button) or open a new one.
 pub fn show_note(app: &AppHandle, id: &str, focus: bool) -> Result<(), String> {
     let storage = app.state::<NotesStorage>();
-    app.state::<HiddenNotes>().remove(id);
-    app.state::<HiddenByShortcut>().remove(&note_label(id));
+    app.state::<HiddenAll>().remove(&note_label(id));
     if let Some(window) = app.get_webview_window(&note_label(id)) {
         let _ = window.unminimize();
-        crate::spaces::show(app, &window, focus);
+        show(&window, focus);
     } else if let Some(note) = storage.get_note(id)? {
         create_note_window(app, &note, focus)?;
     }
@@ -236,12 +171,8 @@ pub fn show_all_notes(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn create_notes_list_window(app: &AppHandle) -> Result<(), String> {
-    on_main(app, build_notes_list_window)?
-}
-
-fn build_notes_list_window(app: &AppHandle) -> Result<(), String> {
     let window_label = "notes-list";
-    app.state::<HiddenByShortcut>().remove(window_label);
+    app.state::<HiddenAll>().remove(window_label);
 
     // If already open, bring it back to the front. On Windows 10 the list could open or
     // stay behind the always-on-top note windows; bring_to_front re-asserts topmost so
@@ -253,13 +184,10 @@ fn build_notes_list_window(app: &AppHandle) -> Result<(), String> {
 
     let url = WebviewUrl::App("index.html?view=list".into());
 
-    let settings = app.state::<SettingsStore>();
-    let lang = settings.language();
-    let window = share_engine(app, WebviewWindowBuilder::new(app, window_label, url))
-        .title(crate::i18n::window_title(&lang, false))
+    let window = WebviewWindowBuilder::new(app, window_label, url)
+        .title("Stickroom")
         .inner_size(300.0, 480.0)
         .position(50.0, 50.0)
-        .accept_first_mouse(true)
         .decorations(false)
         .always_on_top(true)
         .resizable(true)

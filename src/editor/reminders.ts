@@ -21,22 +21,19 @@ export function reminderPresets(now: Date): { key: ReminderPreset; at: number }[
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
-/** "Today 6:00 PM", "Tomorrow 9:00 AM", or "Mon 24 Nov 9:00 AM" (in the given language). */
-export function formatReminder(at: number, now: Date, lang: 'en' | 'zh', words: { today: string; tomorrow: string }): string {
+const two = (n: number) => String(n).padStart(2, '0');
+const clock = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+/** "24.11.", with the year only when it isn't this one: "02.01.2027". */
+export const shortDate = (d: Date, now: Date) =>
+  `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear() === now.getFullYear() ? '' : d.getFullYear()}`;
+
+/** "Today 18:00", "Tomorrow 09:00" or "24.11. 09:00": German format, 24 hours. */
+export function formatReminder(at: number, now: Date, words: { today: string; tomorrow: string }): string {
   const d = new Date(at * 1000);
-  const locale = lang === 'zh' ? 'zh-CN' : 'en-GB';
-  const time = d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US', { hour: 'numeric', minute: '2-digit' });
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (sameDay(d, now)) return `${words.today} ${time}`;
-  if (sameDay(d, tomorrow)) return `${words.tomorrow} ${time}`;
-  const day = d.toLocaleDateString(locale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
-  });
-  return `${day} ${time}`;
+  const day = sameDay(d, now) ? words.today : sameDay(d, tomorrow) ? words.tomorrow : shortDate(d, now);
+  return `${day} ${clock(d)}`;
 }
 
 /** Value for <input type="datetime-local"> (local time, minutes). */
@@ -52,14 +49,8 @@ export function fromLocalInput(value: string): number | null {
   return Number.isFinite(t) ? Math.floor(t / 1000) : null;
 }
 
-/** Short form for the notes list: "6:00 PM" today, "Tue 9:00 AM" this week, else "24 Nov". */
-export function shortReminder(at: number, now: Date, lang: 'en' | 'zh'): string {
+/** Short form for the list: "18:00" today, else "24.11.". */
+export function shortReminder(at: number, now: Date): string {
   const d = new Date(at * 1000);
-  const timeLocale = lang === 'zh' ? 'zh-CN' : 'en-US';
-  const time = d.toLocaleTimeString(timeLocale, { hour: 'numeric', minute: '2-digit' });
-  if (sameDay(d, now)) return time;
-  const days = (d.getTime() - now.getTime()) / 86_400_000;
-  if (days > 0 && days < 6) return `${d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { weekday: 'short' })} ${time}`;
-  return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', { day: 'numeric', month: 'short' });
+  return sameDay(d, now) ? clock(d) : shortDate(d, now);
 }
-

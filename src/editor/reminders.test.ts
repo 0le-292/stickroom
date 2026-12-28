@@ -18,10 +18,10 @@ describe('reminders', () => {
   });
   it('shows Today / Tomorrow / a date', () => {
     const now = new Date(2026, 10, 19, 10, 0);
-    expect(formatReminder(at(new Date(2026, 10, 19, 18, 0)), now, 'en', words)).toMatch(/^Today 6:00\s?PM$/);
-    expect(formatReminder(at(new Date(2026, 10, 20, 9, 0)), now, 'en', words)).toMatch(/^Tomorrow 9:00\s?AM$/);
-    expect(formatReminder(at(new Date(2026, 10, 24, 9, 0)), now, 'en', words)).toMatch(/^Tue 24 Nov 9:00\s?AM$/);
-    expect(formatReminder(at(new Date(2027, 0, 2, 9, 0)), now, 'en', words)).toContain('2027');
+    expect(formatReminder(at(new Date(2026, 10, 19, 18, 0)), now, words)).toBe('Today 18:00');
+    expect(formatReminder(at(new Date(2026, 10, 20, 9, 0)), now, words)).toBe('Tomorrow 09:00');
+    expect(formatReminder(at(new Date(2026, 10, 24, 9, 0)), now, words)).toBe('24.11. 09:00');
+    expect(formatReminder(at(new Date(2027, 0, 2, 9, 0)), now, words)).toBe('02.01.2027 09:00');
   });
   it('date-time box values round-trip', () => {
     const t = at(new Date(2026, 10, 19, 7, 5));
@@ -31,8 +31,8 @@ describe('reminders', () => {
   });
   it('short form for the notes list', () => {
     const now = new Date(2026, 10, 19, 10, 0);
-    expect(shortReminder(at(new Date(2026, 10, 19, 18, 0)), now, 'en')).toMatch(/^6:00\s?PM$/);
-    expect(shortReminder(at(new Date(2026, 10, 24, 9, 0)), now, 'en')).toMatch(/^Tue 9:00\s?AM$/);
-    expect(shortReminder(at(new Date(2026, 11, 3, 9, 0)), now, 'en')).toBe('3 Dec');
+    expect(shortReminder(at(new Date(2026, 10, 19, 18, 0)), now)).toBe('18:00');
+    expect(shortReminder(at(new Date(2026, 10, 24, 9, 0)), now)).toBe('24.11.');
+    expect(shortReminder(at(new Date(2026, 11, 3, 9, 0)), now)).toBe('03.12.');
   });
 });
